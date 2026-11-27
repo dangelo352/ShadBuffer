@@ -43,4 +43,3 @@ try {
     $grid.Dispose()
     $cache.Dispose()
 }
-

@@ -7,12 +7,13 @@ try {
     $artifacts = Join-Path $repo 'artifacts'
     New-Item -ItemType Directory -Path $artifacts -Force | Out-Null
     $output = Join-Path $artifacts ('ShadBufferPlus-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.zip')
-    Compress-Archive -LiteralPath @(
-        (Join-Path $repo 'bin/Release/net48/ShadBufferPlus.exe'),
-        (Join-Path $repo 'bin/Release/net48/ShadBufferPlus.exe.config'),
-        (Join-Path $repo 'README-PLUS.md'),
-        (Join-Path $repo 'LICENSE')
-    ) -DestinationPath $output
+    $package = Join-Path $artifacts ('package-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path (Join-Path $package 'docs') -Force | Out-Null
+    foreach ($relative in @('bin/Release/net48/ShadBufferPlus.exe', 'bin/Release/net48/ShadBufferPlus.exe.config', 'README-PLUS.md', 'LICENSE')) {
+        Copy-Item -LiteralPath (Join-Path $repo $relative) -Destination $package
+    }
+    Copy-Item -LiteralPath (Join-Path $repo 'docs/VALIDATION.md') -Destination (Join-Path $package 'docs')
+    Compress-Archive -Path (Join-Path $package '*') -DestinationPath $output
     Get-FileHash -LiteralPath $output -Algorithm SHA256
     Write-Output $output
 } finally { Pop-Location }
