@@ -9,7 +9,7 @@
     <RootNamespace>ShadBuffer</RootNamespace>
     <AssemblyName>ShadBufferPlus</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.5.0</Version>
+    <Version>0.5.1</Version>
     <Product>ShadBuffer Plus</Product>
     <Description>Game recording, instant replay and a local clip library</Description>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>

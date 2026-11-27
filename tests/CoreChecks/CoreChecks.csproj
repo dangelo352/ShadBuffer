@@ -1,4 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net48</TargetFramework><LangVersion>latest</LangVersion></PropertyGroup>
-  <ItemGroup><ProjectReference Include="../../ShadBuffer.csproj" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../../ShadBuffer.csproj" /><Reference Include="System.Windows.Forms" /></ItemGroup>
 </Project>

@@ -12,7 +12,8 @@ try {
     foreach ($relative in @('bin/Release/net48/ShadBufferPlus.exe', 'bin/Release/net48/ShadBufferPlus.exe.config', 'README-PLUS.md', 'LICENSE')) {
         Copy-Item -LiteralPath (Join-Path $repo $relative) -Destination $package
     }
-    Copy-Item -LiteralPath (Join-Path $repo 'docs/VALIDATION.md') -Destination (Join-Path $package 'docs')
+    Copy-Item -Path (Join-Path $repo 'docs/*.md') -Destination (Join-Path $package 'docs')
+    Copy-Item -LiteralPath (Join-Path $repo 'DESIGN.md') -Destination $package
     Compress-Archive -Path (Join-Path $package '*') -DestinationPath $output
     Get-FileHash -LiteralPath $output -Algorithm SHA256
     Write-Output $output

@@ -200,13 +200,27 @@ namespace ShadBuffer
             Panel panel = NewPage();
             int y = 0;
 
-            AddHotkeyRow(panel, ref y, "Save clip", draft.SaveHotkey, false, false, value => draft.SaveHotkey = value);
+            AddHotkeyRow(panel, ref y, "Save replay", draft.SaveHotkey, false, true, value => draft.SaveHotkey = value);
             AddHotkeyRow(panel, ref y, "Open overlay", draft.OverlayHotkey, false, true, value => draft.OverlayHotkey = value);
             AddHotkeyRow(panel, ref y, "Record", draft.RecordHotkey, true, true, value => draft.RecordHotkey = value);
             AddHotkeyRow(panel, ref y, "Screenshot", draft.ScreenshotHotkey, true, true, value => draft.ScreenshotHotkey = value);
             AddHotkeyRow(panel, ref y, "Instant Replay on/off", draft.ReplayHotkey, true, true, value => draft.ReplayHotkey = value);
             AddHotkeyRow(panel, ref y, "Microphone on/off", draft.MicHotkey, true, true, value => draft.MicHotkey = value);
-            panel.Controls.Add(NewLabel("While ShadBuffer runs, these combos belong to it, so a game that also uses one won't see the key. Press Delete in a box to turn one off.", new Point(0, y + Ui.S(8)), new Size(Ui.S(488), Ui.S(44)), Theme.Muted, 11.75F));
+            var reset = new ActionButton("Restore NVIDIA-style keys") { Bounds = new Rectangle(0, y + Ui.S(8), Ui.S(248), Ui.S(32)), AccessibleName = "Restore default recording shortcuts" };
+            reset.Click += (_, __) =>
+            {
+                Hotkey.RestoreDefaults(draft);
+                Panel previous = pages[3];
+                Panel replacement = BuildHotkeysTab();
+                pages[3] = replacement;
+                Controls.Add(replacement);
+                previous.Dispose();
+                SelectTab(3);
+                UpdateDirty();
+                ShowMessage("Defaults restored in this draft. Apply to activate them.");
+            };
+            panel.Controls.Add(reset);
+            panel.Controls.Add(NewLabel("Select a shortcut and press its replacement. Delete disables optional actions. NVIDIA may own these same keys; conflicts are checked before Apply.", new Point(0, y + Ui.S(48)), new Size(Ui.S(560), Ui.S(56)), Theme.Muted, 11.75F));
             return panel;
         }
 
@@ -256,6 +270,8 @@ namespace ShadBuffer
                 tabs[i].Selected = i == index;
             }
         }
+
+        public void ShowHotkeys() { SelectTab(3); }
 
         private Panel NewPage()
         {
@@ -311,6 +327,7 @@ namespace ShadBuffer
         {
             panel.Controls.Add(NewLabel(label, new Point(0, y + Ui.S(6)), new Size(Ui.S(LabelWidth), Ui.S(24)), Theme.Text, 13));
             control.Location = new Point(Ui.S(ControlLeft), y + Ui.S(4));
+            if (string.IsNullOrEmpty(control.AccessibleName)) control.AccessibleName = label;
             control.Width = Ui.S(width);
             panel.Controls.Add(control);
             y += Ui.S(RowHeight);
@@ -418,32 +435,21 @@ namespace ShadBuffer
             FindForm()?.Activate();
         }
 
-        private string RepeatedHotkey()
-        {
-            string[] hotkeys = { draft.SaveHotkey, draft.OverlayHotkey, draft.RecordHotkey, draft.ScreenshotHotkey, draft.ReplayHotkey, draft.MicHotkey };
-            return hotkeys
-                .Where(hotkey => !string.IsNullOrEmpty(hotkey))
-                .GroupBy(hotkey => hotkey)
-                .Where(group => group.Count() > 1)
-                .Select(group => group.Key)
-                .FirstOrDefault();
-        }
-
         private async void ApplyChanges()
         {
             if (!applyButton.Enabled)
             {
                 return;
             }
-            string repeated = RepeatedHotkey();
-            if (repeated != null)
+            string shortcutProblem = owner.ValidateHotkeys(draft);
+            if (shortcutProblem != null)
             {
-                ShowMessage($"{repeated} is set for two things. Pick a different combo for one of them.");
+                ShowMessage(shortcutProblem);
                 return;
             }
 
             SetBusy(true);
-            ShowMessage(saved.NeedsObsRestart(draft) ? "Applying. Recording restarts for a few seconds..." : "Applying...");
+            ShowMessage(saved.NeedsObsRestart(draft) || ctx.NeedsShortcutMigration ? "Applying. OBS needs to restart for these changes..." : "Applying...");
 
             Settings next = draft.Clone();
             string failure = await Ui.RunSafely(ctx, () => ObsControl.Apply(ctx, next));
@@ -479,7 +485,7 @@ namespace ShadBuffer
             {
                 return;
             }
-            bool dirty = !draft.SameAs(saved);
+            bool dirty = !draft.SameAs(saved) || ctx.NeedsShortcutMigration;
             applyButton.Enabled = dirty && !busy && !ctx.IsPreview;
         }
 

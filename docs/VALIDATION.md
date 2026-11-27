@@ -8,7 +8,8 @@ Segra was inspected as a feature reference only; no source was copied from it.
 | Check | Result |
 | --- | --- |
 | Release net48 build | Pass, zero warnings/errors |
-| Core behavior | 21 checks passed |
+| Core behavior and shortcuts | 45 checks passed, including temporary real Windows hotkey registration/conflict/release |
+| Custom control keyboard/accessibility | 86 checks passed |
 | Library/query/favorites | 21 checks passed |
 | Grid | Favorite/playback hit targets, folders and empty-result rendering passed |
 | C# protocol | 19 checks passed, including 12 concurrent commands and four separate sender processes |
@@ -18,9 +19,13 @@ Segra was inspected as a feature reference only; no source was copied from it.
 | Native sidebar rendering | Actual WinForms preview rendered and visually inspected |
 | Packaging | ZIP containing executable, config, fork readme and MIT license built successfully |
 
-115 enumerated checks, plus grid interaction/rendering checks. Protocol tests use doubles:
+225 enumerated checks, plus grid interaction/rendering checks. Protocol tests use doubles:
 they establish the command/state behavior, not successful capture in a real OBS process.
 The render preview contains generated/empty test content and does not capture the desktop.
+Sidebar and Hotkeys settings renders were inspected at 1280x720 and 1920x1080; the
+library was inspected at 1280x720, including its filters, empty state and native dropdown.
+The Impeccable design skill's scoped polish guidance was applied. Its changed-file detector
+returned no findings; that does not certify this native WinForms UI or replace render checks.
 The Computer Use window inventory did not expose the background preview, so an interactive
 end-to-end sidebar session was not established with that helper; the render/hit-target checks
 are narrower evidence and are reported as such.

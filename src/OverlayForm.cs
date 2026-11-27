@@ -37,11 +37,11 @@ namespace ShadBuffer
         private readonly SidebarRow replayRow = new SidebarRow("Instant Replay") { Icon = Icons.History };
         private readonly SidebarRow shotRow = new SidebarRow("Screenshot") { Icon = Icons.Photo, Clickable = true, Trail = Icons.Camera };
         private readonly SidebarRow micRow = new SidebarRow("Microphone") { Icon = Icons.Mic };
-        private readonly ToggleSwitch replaySwitch = new ToggleSwitch();
+        private readonly ToggleSwitch replaySwitch = new ToggleSwitch { AccessibleName = "Instant Replay", TabIndex = 0 };
         private readonly ActionButton saveButton = new ActionButton("Save clip", null, true);
         private readonly Label micValue = new Label { ForeColor = Theme.Text, BackColor = Theme.Background, TextAlign = ContentAlignment.MiddleCenter };
         private readonly Label messageLabel = new Label { ForeColor = Theme.Muted, BackColor = Theme.Background, TextAlign = ContentAlignment.BottomLeft };
-        private readonly Label healthLabel = new Label { ForeColor = Theme.Text, BackColor = Theme.Panel, Padding = new Padding(12), AutoEllipsis = true, AccessibleName = "Capture and storage health" };
+        private readonly Label healthLabel = new Label { ForeColor = Theme.Text, BackColor = Theme.Panel, AutoEllipsis = true, AccessibleName = "Capture and storage health" };
         private long? freeDisk;
         private DateTime diskCheckAt = DateTime.MinValue;
         private bool diskChecking;
@@ -59,7 +59,7 @@ namespace ShadBuffer
         public bool Busy { get; set; }
         public bool DialogOpen { get; set; }
 
-        public OverlayForm(Context ctx, Settings draft, Companion owner)
+        public OverlayForm(Context ctx, Settings draft, Companion owner, Rectangle? previewBounds = null)
         {
             this.ctx = ctx;
             this.draft = draft;
@@ -69,7 +69,8 @@ namespace ShadBuffer
 
             // opening on a different monitor than the main one needs that monitor's scale from the start
             Ui.UseMonitorOf(previousWindow);
-            screen = (previousWindow != IntPtr.Zero ? Screen.FromHandle(previousWindow) : Screen.PrimaryScreen).Bounds;
+            screen = ctx.IsPreview && previewBounds.HasValue ? previewBounds.Value :
+                (previousWindow != IntPtr.Zero ? Screen.FromHandle(previousWindow) : Screen.PrimaryScreen).Bounds;
 
             Text = Context.AppName;
             AutoScaleMode = AutoScaleMode.None;
@@ -88,9 +89,11 @@ namespace ShadBuffer
             BuildTabs();
             BuildRows();
             BuildMic();
+            healthLabel.Padding = new Padding(Ui.S(10));
             healthLabel.Font = Ui.Text(12);
+            healthLabel.TabStop = false;
             int healthTop = Ui.S(RowsTop + RowHeight * 3 + SaveBarHeight + SaveBarGap + 12);
-            healthLabel.SetBounds(Ui.S(14), healthTop, ClientSize.Width - Ui.S(28), Ui.S(116));
+            healthLabel.SetBounds(Ui.S(14), healthTop, ClientSize.Width - Ui.S(28), Ui.S(88));
             healthLabel.Visible = healthLabel.Bottom < ClientSize.Height - Ui.S(MicHeight + MessageHeight);
             Controls.Add(healthLabel);
             if (ctx.IsPreview)
@@ -209,21 +212,22 @@ namespace ShadBuffer
 
         private void BuildHeader()
         {
-            var header = new Panel { BackColor = Theme.Panel, Bounds = new Rectangle(0, 0, ClientSize.Width - 1, Ui.S(HeaderHeight)) };
+            var header = new Panel { TabIndex = 0, TabStop = false, BackColor = Theme.Panel, Bounds = new Rectangle(0, 0, ClientSize.Width - 1, Ui.S(HeaderHeight)) };
             header.Controls.Add(new Label
             {
-                Text = Context.AppName,
-                Font = Ui.Text(20, FontStyle.Bold),
+                Text = "ShadBuffer Plus",
+                Font = Ui.Strong(19),
+                AutoEllipsis = true,
                 ForeColor = Theme.Text,
                 BackColor = Theme.Panel,
                 TextAlign = ContentAlignment.MiddleLeft,
-                Bounds = new Rectangle(Ui.S(14), 0, Ui.S(240), header.Height),
+                Bounds = new Rectangle(Ui.S(14), 0, header.Width - Ui.S(116), header.Height),
             });
 
             int square = Ui.S(44);
             int top = (header.Height - square) / 2;
-            var close = new IconButton(Icons.Close) { BackColor = Theme.Panel, IconSize = 12, Bounds = new Rectangle(header.Width - square - Ui.S(6), top, square, square) };
-            var gear = new IconButton(Icons.Gear) { BackColor = Theme.Panel, IconSize = 16, Bounds = new Rectangle(close.Left - square - Ui.S(2), top, square, square) };
+            var close = new IconButton(Icons.Close) { AccessibleName = "Close overlay", TabIndex = 1, BackColor = Theme.Panel, IconSize = 12, Bounds = new Rectangle(header.Width - square - Ui.S(6), top, square, square) };
+            var gear = new IconButton(Icons.Gear) { AccessibleName = "Settings", TabIndex = 0, BackColor = Theme.Panel, IconSize = 16, Bounds = new Rectangle(close.Left - square - Ui.S(2), top, square, square) };
             close.Click += (_, __) => CloseIfIdle();
             gear.Click += (_, __) => ToggleSettings();
             header.Controls.Add(gear);
@@ -233,6 +237,8 @@ namespace ShadBuffer
 
         private void BuildTabs()
         {
+            clipsTab.TabIndex = 1;
+            recordingsTab.TabIndex = 2;
             int half = (ClientSize.Width - 1 - Ui.S(24)) / 2;
             clipsTab.SetBounds(Ui.S(12), Ui.S(TabsTop), half, Ui.S(TabsHeight));
             recordingsTab.SetBounds(Ui.S(12) + half, Ui.S(TabsTop), half, Ui.S(TabsHeight));
@@ -247,6 +253,10 @@ namespace ShadBuffer
             int width = ClientSize.Width - 1;
             int y = Ui.S(RowsTop);
 
+            recordRow.TabIndex = 3;
+            replayRow.TabIndex = 4;
+            saveButton.TabIndex = 5;
+            shotRow.TabIndex = 6;
             recordRow.IconPainter = PaintRecordIcon;
             recordRow.SetBounds(0, y, width, Ui.S(RowHeight));
             recordRow.Click += (_, __) => owner.ToggleRecording();
@@ -274,16 +284,17 @@ namespace ShadBuffer
         private void BuildMic()
         {
             int width = ClientSize.Width - 1;
+            micRow.TabIndex = 7;
             micRow.SetBounds(0, ClientSize.Height - Ui.S(MicHeight), width, Ui.S(MicHeight));
 
             int arrow = Ui.S(36);
             int value = Ui.S(34);
             int height = Ui.S(44);
             int top = (micRow.Height - height) / 2;
-            var next = new IconButton(Icons.Right) { IconSize = 11, HoverColor = Theme.Panel, Bounds = new Rectangle(width - Ui.S(16) - arrow, top, arrow, height) };
+            var next = new IconButton(Icons.Right) { AccessibleName = "Toggle microphone", TabIndex = 1, IconSize = 11, HoverColor = Theme.Panel, Bounds = new Rectangle(width - Ui.S(16) - arrow, top, arrow, height) };
             micValue.Font = Ui.Text(14);
             micValue.SetBounds(next.Left - value, top, value, height);
-            var previous = new IconButton(Icons.Left) { IconSize = 11, HoverColor = Theme.Panel, Bounds = new Rectangle(micValue.Left - arrow, top, arrow, height) };
+            var previous = new IconButton(Icons.Left) { AccessibleName = "Toggle microphone", TabIndex = 0, IconSize = 11, HoverColor = Theme.Panel, Bounds = new Rectangle(micValue.Left - arrow, top, arrow, height) };
             next.Click += (_, __) => ToggleMic();
             previous.Click += (_, __) => ToggleMic();
             micRow.Controls.Add(previous);
@@ -400,7 +411,8 @@ namespace ShadBuffer
             replayRow.Subtitle = HotkeyLine(saved.ReplayHotkey, "Toggle on/off");
             shotRow.Subtitle = HotkeyLine(saved.ScreenshotHotkey, "Save a screenshot");
             micRow.Subtitle = HotkeyLine(saved.MicHotkey, "Toggle on/off");
-            saveButton.Hint = saved.SaveHotkey;
+            saveButton.Hint = string.IsNullOrEmpty(saved.SaveHotkey) ? "" :
+                owner.HotkeyIsTaken(saved.SaveHotkey) ? saved.SaveHotkey + " in use" : saved.SaveHotkey;
             UpdateRecordRow(null);
         }
 
@@ -424,6 +436,7 @@ namespace ShadBuffer
                 action = "Stop, recording " + Library.LengthText(elapsed < TimeSpan.Zero ? TimeSpan.Zero : elapsed);
             }
             recordRow.Subtitle = HotkeyLine(saved.RecordHotkey, action);
+            recordRow.AccessibleName = recording ? "Stop recording" : "Start recording";
             recordRow.Trail = recording ? Icons.Stop : Icons.Play;
             recordRow.TrailColor = recording ? Theme.Danger : Theme.Text;
             if (wasRecording != recording)
@@ -434,6 +447,7 @@ namespace ShadBuffer
 
         private void ShowMessage(string text)
         {
+            messageLabel.ForeColor = Theme.ErrorText;
             messageLabel.Text = text;
             messageUntil = DateTime.UtcNow.AddSeconds(MessageSeconds);
         }
@@ -459,6 +473,7 @@ namespace ShadBuffer
 
             if (DateTime.UtcNow >= messageUntil)
             {
+                messageLabel.ForeColor = !ctx.IsPreview && status.ObsRunning && !status.ScriptRunning ? Theme.ErrorText : Theme.Muted;
                 messageLabel.Text = ProblemText(status);
             }
         }
@@ -500,10 +515,10 @@ namespace ShadBuffer
                 if (IsDisposed) return;
             }
             string capture = ctx.IsPreview ? "PREVIEW — capture is off" : !status.ObsRunning ? "CAPTURE OFF" : !status.ScriptRunning ? "CAPTURE NOT READY" : status.Recording ? "RECORDING" : status.Replay ? "REPLAY BUFFER READY" : "CAPTURE IDLE";
-            string disk = freeDisk.HasValue ? Library.SizeText(freeDisk.Value) + " free on output drive(s)" : "Output drive space unavailable";
+            string disk = freeDisk.HasValue ? Library.SizeText(freeDisk.Value) + " free on output drives" : "Output drive space unavailable";
             bool low = StorageHealth.IsLow(freeDisk, saved.LowSpaceWarningGb);
-            healthLabel.ForeColor = low ? Theme.ErrorText : Theme.Text;
-            healthLabel.Text = capture + "\n" + disk + (low ? " — low space" : "") + "\n" + (saved.EncoderMode == "low-impact" ? "Lower GPU impact" : "Balanced encoder") + " · " + saved.ReplayMemoryLimitMb + " MB replay RAM ceiling";
+            healthLabel.ForeColor = low || (!ctx.IsPreview && status.ObsRunning && !status.ScriptRunning) ? Theme.ErrorText : Theme.Text;
+            healthLabel.Text = capture + "\n" + disk + (low ? " — low space" : "") + "\n" + (saved.EncoderMode == "low-impact" ? "Lower GPU impact" : "Balanced encoder") + " · " + saved.ReplayMemoryLimitMb + " MB replay RAM limit";
         }
 
         [DllImport("user32.dll")]

@@ -27,6 +27,16 @@ namespace ShadBuffer
         public string InstalledExe => Path.Combine(AppDir, AppName + ".exe");
         public string ProfileDir => Path.Combine(ConfigDir, "basic", "profiles", AppName);
         public string CollectionPath => Path.Combine(ConfigDir, "basic", "scenes", AppName + ".json");
+        public bool NeedsShortcutMigration
+        {
+            get
+            {
+                string profile = Path.Combine(ProfileDir, "basic.ini");
+                try { return File.Exists(profile) && File.ReadAllText(profile).Contains("ReplayBuffer.Save"); }
+                catch (IOException) { return true; }
+                catch (UnauthorizedAccessException) { return true; }
+            }
+        }
         public string UserIniPath => Path.Combine(ConfigDir, "user.ini");
 
         public static Context ForThisUser()

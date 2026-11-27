@@ -11,6 +11,9 @@ remain in LICENSE. [Segra](https://github.com/Segergren/Segra) informed the feat
 ## Included
 
 * Alt+Z left sidebar; customizable replay, recording, microphone and screenshot shortcuts.
+  See docs/KEYBINDINGS.md. All six keys have one helper owner; conflicts are reported.
+* Native dark controls with visible keyboard focus, Tab navigation, Enter/Space activation,
+  and accessible names/states. Hotkeys has a restore-defaults action.
 * OBS hardware-encoder selection and H.264/HEVC/AV1 capability detection.
 * One OBS capture backend, not simultaneous Segra and ShadBuffer instances.
 * Game-organized clips and recordings, thumbnails, playback, recent/largest sorting.

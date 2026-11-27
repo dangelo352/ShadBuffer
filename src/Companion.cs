@@ -23,6 +23,7 @@ namespace ShadBuffer
         private const int ScreenshotHotkeyId = 4;
         private const int ReplayHotkeyId = 5;
         private const int MicHotkeyId = 6;
+        private const int SaveHotkeyId = 7;
         private const int WmHotkey = 0x0312;
         private const int QuitWaitMs = 5000;
         private const int SaveDelayMs = 300;
@@ -36,7 +37,7 @@ namespace ShadBuffer
         private readonly Icon iconOn = MakeIcon(Color.FromArgb(235, 64, 64));
         private readonly Icon iconOff = MakeIcon(Color.FromArgb(120, 120, 128));
 
-        private readonly HashSet<string> takenHotkeys = new HashSet<string>();
+        private readonly HashSet<string> takenHotkeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         private OverlayForm overlay;
         private Settings draft;
@@ -183,7 +184,25 @@ namespace ShadBuffer
 
         public bool HotkeyIsTaken(string hotkey)
         {
-            return takenHotkeys.Contains(hotkey);
+            return takenHotkeys.Contains(Hotkey.Parse(hotkey)?.ToString() ?? hotkey ?? "");
+        }
+
+        public string ValidateHotkeys(Settings settings)
+        {
+            string invalid = Hotkey.ValidateBindings(settings);
+            if (invalid != null || ctx.IsPreview) return invalid;
+            PauseHotkeys(true);
+            try
+            {
+                foreach (var binding in Hotkey.Bindings(settings))
+                {
+                    Hotkey key = Hotkey.Parse(binding.Value);
+                    if (key != null && !IsHotkeyFree(key))
+                        return binding.Key + ": " + key + " is in use. Rebind it here or free that key in the other app.";
+                }
+                return null;
+            }
+            finally { PauseHotkeys(false); }
         }
 
         // tells the overlay if another app already owns the combo
@@ -303,16 +322,30 @@ namespace ShadBuffer
             UnregisterHotkeys();
             takenHotkeys.Clear();
             Settings settings = Settings.Load(ctx);
+            string invalid = Hotkey.ValidateBindings(settings);
+            if (invalid != null)
+            {
+                tray.ShowBalloonTip(5000, Context.AppName, invalid + " Open this tray icon to fix shortcuts.", ToolTipIcon.Warning);
+                return;
+            }
 
             Hotkey overlayKey = Hotkey.Parse(settings.OverlayHotkey);
             if (overlayKey == null || !RegisterHotKey(window.Handle, OverlayHotkeyId, overlayKey.Modifiers, overlayKey.VirtualKey))
             {
-                tray.ShowBalloonTip(5000, Context.AppName, "The overlay hotkey is taken by another app. Open the overlay from this tray icon to change it.", ToolTipIcon.Warning);
+                takenHotkeys.Add(overlayKey?.ToString() ?? settings.OverlayHotkey);
             }
+            if (ctx.NeedsShortcutMigration)
+            {
+                takenHotkeys.Add(Hotkey.Parse(settings.SaveHotkey).ToString());
+                tray.ShowBalloonTip(5000, Context.AppName, "Open Settings and Apply once to update the old OBS replay shortcut. Any active recording must be stopped first.", ToolTipIcon.Warning);
+            }
+            else RegisterOptional(SaveHotkeyId, settings.SaveHotkey);
             RegisterOptional(RecordHotkeyId, settings.RecordHotkey);
             RegisterOptional(ScreenshotHotkeyId, settings.ScreenshotHotkey);
             RegisterOptional(ReplayHotkeyId, settings.ReplayHotkey);
             RegisterOptional(MicHotkeyId, settings.MicHotkey);
+            if (takenHotkeys.Count > 0)
+                tray.ShowBalloonTip(5000, Context.AppName, "Shortcuts in use: " + string.Join(", ", takenHotkeys) + ". Open this tray icon to rebind them. Other apps were not changed.", ToolTipIcon.Warning);
         }
 
         // these stay quiet at login, the overlay shows which ones another app got first
@@ -321,14 +354,14 @@ namespace ShadBuffer
             Hotkey hotkey = Hotkey.Parse(combo);
             if (hotkey != null && !RegisterHotKey(window.Handle, id, hotkey.Modifiers, hotkey.VirtualKey))
             {
-                takenHotkeys.Add(combo);
+                takenHotkeys.Add(hotkey.ToString());
             }
         }
 
         // windows keeps the old combo if the same id registers twice, so these always clear first
         private void UnregisterHotkeys()
         {
-            foreach (int id in new[] { OverlayHotkeyId, RecordHotkeyId, ScreenshotHotkeyId, ReplayHotkeyId, MicHotkeyId })
+            foreach (int id in new[] { OverlayHotkeyId, SaveHotkeyId, RecordHotkeyId, ScreenshotHotkeyId, ReplayHotkeyId, MicHotkeyId })
             {
                 UnregisterHotKey(window.Handle, id);
             }
@@ -338,6 +371,9 @@ namespace ShadBuffer
         {
             switch (id)
             {
+                case SaveHotkeyId:
+                    SaveClip();
+                    break;
                 case OverlayHotkeyId:
                     ToggleOverlay();
                     break;

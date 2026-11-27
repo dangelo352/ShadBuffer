@@ -34,8 +34,8 @@ namespace ShadBuffer
 
         private readonly FlowLayoutPanel tools = new FlowLayoutPanel { BackColor = Theme.Bar, WrapContents = true };
         private readonly TextBox search = new TextBox { BackColor = Theme.Panel, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle, AccessibleName = "Search filenames and game folders" };
-        private readonly ComboBox dateFilter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Date filter" };
-        private readonly CheckBox favoritesOnly = new CheckBox { Text = "Favorites only (star a video)", AutoSize = true, ForeColor = Theme.Text };
+        private readonly FlatCombo dateFilter = new FlatCombo { AccessibleName = "Date filter" };
+        private readonly CheckBox favoritesOnly = new CheckBox { Text = "Favorites", AutoSize = true, ForeColor = Theme.Text, AccessibleName = "Show favorite videos only" };
         private readonly Button clearFilters = new Button { Text = "Clear filters", AutoSize = true };
         private readonly Button refresh = new Button { Text = "Refresh (F5)", AutoSize = true };
         private readonly Label summary = new Label { ForeColor = Theme.Muted, AutoEllipsis = true, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft };
@@ -101,6 +101,19 @@ namespace ShadBuffer
             search.Width = Ui.S(240);
             dateFilter.Width = Ui.S(140);
             search.Font = dateFilter.Font = Ui.Text(12);
+            foreach (Button button in new[] { clearFilters, refresh })
+            {
+                button.FlatStyle = FlatStyle.Flat;
+                button.FlatAppearance.BorderColor = Theme.Border;
+                button.FlatAppearance.MouseOverBackColor = Theme.Hover;
+                button.BackColor = Theme.Panel;
+                button.ForeColor = Theme.Text;
+                button.Font = Ui.Text(12);
+                button.Padding = new Padding(Ui.S(8), 0, Ui.S(8), 0);
+                button.MinimumSize = new Size(0, Ui.S(28));
+                button.AccessibleName = button.Text;
+                button.Cursor = Cursors.Hand;
+            }
             tools.Padding = new Padding(Ui.S(16), Ui.S(8), Ui.S(12), Ui.S(4));
             tools.Controls.AddRange(new Control[] { new Label { Text = "Search", AutoSize = true, ForeColor = Theme.Muted, Padding = new Padding(0, Ui.S(4), 0, 0) }, search, dateFilter, favoritesOnly, clearFilters, refresh });
             search.TextChanged += (_, __) => ShowCurrentGrid();
@@ -131,7 +144,7 @@ namespace ShadBuffer
             Rescan();
         }
 
-        public void ShowSettings()
+        public void ShowSettings(bool hotkeys = false)
         {
             ShowingSettings = true;
             player?.Unload();
@@ -142,6 +155,7 @@ namespace ShadBuffer
                 settings = new SettingsPanel(ctx, draft, owner, value => dock.Busy = value, value => dock.DialogOpen = value, dock.OnApplied);
                 Controls.Add(settings);
             }
+            if (hotkeys) settings.ShowHotkeys();
             int height = Math.Min(area.Height, Ui.S(BarHeight + SettingsPanel.PageHeight));
             Bounds = new Rectangle(area.X, area.Y, Ui.S(SettingsPanel.PageWidth), height);
             ShowPanel();

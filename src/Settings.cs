@@ -126,6 +126,7 @@ namespace ShadBuffer
             a.StartAtLogin = b.StartAtLogin;
             a.GameBarOff = b.GameBarOff;
             a.OverlayHotkey = b.OverlayHotkey;
+            a.SaveHotkey = b.SaveHotkey;
             a.RecordHotkey = b.RecordHotkey;
             a.ScreenshotHotkey = b.ScreenshotHotkey;
             a.ReplayHotkey = b.ReplayHotkey;

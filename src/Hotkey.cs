@@ -28,20 +28,25 @@ namespace ShadBuffer
             {
                 return null;
             }
-            string[] parts = text.Split('+');
+            string[] parts = text.Split('+').Select(part => part.Trim()).ToArray();
             string label = parts[parts.Length - 1];
-            var match = KeyNames.Where(entry => entry.Value[0] == label).ToList();
+            var match = KeyNames.Where(entry => string.Equals(entry.Value[0], label, StringComparison.OrdinalIgnoreCase)).ToList();
             if (match.Count == 0)
             {
                 return null;
             }
-            return new Hotkey
+            Keys data = match[0].Key;
+            var modifiers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string part in parts.Take(parts.Length - 1))
             {
-                Key = match[0].Key,
-                Alt = parts.Contains("Alt"),
-                Control = parts.Contains("Ctrl"),
-                Shift = parts.Contains("Shift"),
-            };
+                string modifier = part.Equals("Control", StringComparison.OrdinalIgnoreCase) ? "Ctrl" : part;
+                if (!modifiers.Add(modifier)) return null;
+                if (modifier.Equals("Alt", StringComparison.OrdinalIgnoreCase)) data |= Keys.Alt;
+                else if (modifier.Equals("Ctrl", StringComparison.OrdinalIgnoreCase)) data |= Keys.Control;
+                else if (modifier.Equals("Shift", StringComparison.OrdinalIgnoreCase)) data |= Keys.Shift;
+                else return null;
+            }
+            return FromKeyData(data);
         }
 
         // returns null for lone modifiers and keys that would fire while you type
@@ -65,7 +70,50 @@ namespace ShadBuffer
             {
                 return null;
             }
+            if ((hotkey.Alt && code == Keys.F4) || (hotkey.Control && hotkey.Alt && code == Keys.Delete)) return null;
             return hotkey;
+        }
+
+        public static KeyValuePair<string, string>[] Bindings(Settings settings)
+        {
+            return new[]
+            {
+                new KeyValuePair<string, string>("Save replay", settings.SaveHotkey),
+                new KeyValuePair<string, string>("Open overlay", settings.OverlayHotkey),
+                new KeyValuePair<string, string>("Record", settings.RecordHotkey),
+                new KeyValuePair<string, string>("Screenshot", settings.ScreenshotHotkey),
+                new KeyValuePair<string, string>("Toggle replay", settings.ReplayHotkey),
+                new KeyValuePair<string, string>("Toggle microphone", settings.MicHotkey),
+            };
+        }
+
+        public static string ValidateBindings(Settings settings)
+        {
+            var assigned = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var binding in Bindings(settings))
+            {
+                if (string.IsNullOrWhiteSpace(binding.Value))
+                {
+                    if (binding.Key == "Save replay" || binding.Key == "Open overlay") return binding.Key + " needs a shortcut.";
+                    continue;
+                }
+                Hotkey key = Parse(binding.Value);
+                if (key == null) return binding.Key + ": choose a modifier + key or an F-key. OS-reserved combinations are unavailable.";
+                string canonical = key.ToString();
+                if (assigned.TryGetValue(canonical, out string other)) return canonical + " is assigned to both " + other + " and " + binding.Key + ".";
+                assigned.Add(canonical, binding.Key);
+            }
+            return null;
+        }
+
+        public static void RestoreDefaults(Settings settings)
+        {
+            settings.OverlayHotkey = "Alt+Z";
+            settings.SaveHotkey = "Alt+F10";
+            settings.RecordHotkey = "Alt+F9";
+            settings.ScreenshotHotkey = "Alt+F1";
+            settings.ReplayHotkey = "Alt+Shift+F10";
+            settings.MicHotkey = "Ctrl+Alt+M";
         }
 
         public override string ToString()

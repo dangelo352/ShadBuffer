@@ -320,7 +320,8 @@ namespace ShadBuffer
         {
             Settings current = Settings.Load(ctx);
             next.CopyLiveValues(current);
-            if (current.NeedsObsRestart(next) && ReadStatus(ctx).Recording)
+            bool restart = current.NeedsObsRestart(next) || ctx.NeedsShortcutMigration;
+            if (restart && ReadStatus(ctx).Recording)
             {
                 throw new SetupException("Stop recording first, applying these changes restarts OBS.");
             }
@@ -349,7 +350,7 @@ namespace ShadBuffer
                 state.Save(ctx);
             }
 
-            if (current.NeedsObsRestart(next))
+            if (restart)
             {
                 RestartWith(ctx, next, state);
             }

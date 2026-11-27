@@ -11,7 +11,6 @@ namespace ShadBuffer
         private const string SceneName = "Clips";
         private const string GameSource = "Game";
         private const string DesktopSource = "Desktop";
-        private const string FallbackSaveHotkey = "Alt+F10";
 
         // with separate tracks, 1 is the mix, 2 is desktop, 3 is mic
         private const int SplitDesktopMixers = 3;
@@ -27,7 +26,8 @@ namespace ShadBuffer
             string clips = settings.ClipsDir.Replace('\\', '/');
             int tracks = settings.SeparateTracks ? SplitRecordTracks : SingleTrack;
             int memoryMb = Math.Min(SystemInfo.ReplayMemoryMb(settings.ClipSeconds), Math.Max(128, Math.Min(8192, settings.ReplayMemoryLimitMb)));
-            Hotkey hotkey = Hotkey.Parse(settings.SaveHotkey) ?? Hotkey.Parse(FallbackSaveHotkey);
+            string invalidBindings = Hotkey.ValidateBindings(settings);
+            if (invalidBindings != null) throw new SetupException(invalidBindings);
             OutputSize(canvas, settings.OutputHeight, out int outputWidth, out int outputHeight);
             // hybrid survives a crash, but it flags every track as default so players pick the wrong one
             string format = settings.CrashSafeRecording ? "mkv" : settings.SeparateTracks ? "mp4" : "hybrid_mp4";
@@ -79,7 +79,7 @@ SampleRate=48000
 ChannelSetup=Stereo
 
 [Hotkeys]
-ReplayBuffer={hotkey.ToObsJson()}
+ReplayBuffer={{}}
 ".Replace("\r\n", "\n");
 
             File.WriteAllText(Path.Combine(ctx.ProfileDir, "basic.ini"), ini, new UTF8Encoding(true));

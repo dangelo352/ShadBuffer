@@ -47,6 +47,85 @@ namespace ShadBuffer
     {
         protected bool Hovered { get; private set; }
         protected bool Pressed { get; private set; }
+        private Keys activationKey;
+
+        // Opt in only for controls that own an action; decorative paint stays out of Tab order.
+        protected void EnableKeyboardAction(bool enabled = true)
+        {
+            SetStyle(ControlStyles.Selectable, enabled);
+            TabStop = enabled;
+        }
+
+        protected override AccessibleObject CreateAccessibilityInstance() => new PaintedAccessibleObject(this);
+        private sealed class PaintedAccessibleObject : ControlAccessibleObject
+        {
+            private readonly PaintedControl control;
+            public PaintedAccessibleObject(PaintedControl control) : base(control) { this.control = control; }
+            public override string DefaultAction => control.TabStop ? "Activate" : base.DefaultAction;
+            public override void DoDefaultAction()
+            {
+                if (control.Enabled && control.TabStop) control.OnClick(EventArgs.Empty);
+            }
+            public override AccessibleStates State => base.State |
+                (control is LibraryTab tab && tab.Selected ? AccessibleStates.Selected : AccessibleStates.None);
+        }
+
+        protected override void OnClick(EventArgs e)
+        {
+            if (Enabled) base.OnClick(e);
+        }
+
+        protected override bool IsInputKey(Keys keyData)
+        {
+            return TabStop && (keyData == Keys.Enter || keyData == Keys.Space) || base.IsInputKey(keyData);
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            base.OnKeyDown(e);
+            if (!Enabled || !TabStop || e.Modifiers != Keys.None || (e.KeyCode != Keys.Enter && e.KeyCode != Keys.Space)) return;
+            e.Handled = e.SuppressKeyPress = true;
+            if (activationKey != Keys.None) return; // Ignore auto-repeat, especially for capture actions.
+            activationKey = e.KeyCode;
+            Pressed = true;
+            Invalidate();
+            if (e.KeyCode == Keys.Enter) OnClick(EventArgs.Empty);
+        }
+
+        protected override void OnKeyUp(KeyEventArgs e)
+        {
+            base.OnKeyUp(e);
+            if (e.KeyCode != activationKey || activationKey == Keys.None) return;
+            bool activate = activationKey == Keys.Space && e.Modifiers == Keys.None && Enabled && TabStop;
+            activationKey = Keys.None;
+            Pressed = false;
+            e.Handled = e.SuppressKeyPress = true;
+            Invalidate();
+            if (activate) OnClick(EventArgs.Empty);
+        }
+
+        protected override void OnGotFocus(EventArgs e)
+        {
+            base.OnGotFocus(e);
+            Invalidate();
+        }
+
+        protected override void OnLostFocus(EventArgs e)
+        {
+            activationKey = Keys.None;
+            Pressed = false;
+            base.OnLostFocus(e);
+            Invalidate();
+        }
+
+        protected void DrawKeyboardFocus(Graphics graphics)
+        {
+            if (!Focused || !Enabled || !TabStop) return;
+            int inset = Ui.S(3);
+            var box = new Rectangle(inset, inset, Width - inset * 2 - 1, Height - inset * 2 - 1);
+            if (box.Width > 0 && box.Height > 0)
+                Ui.DrawRound(graphics, Theme.Text, box, Ui.S(4));
+        }
 
         protected PaintedControl()
         {
@@ -73,6 +152,8 @@ namespace ShadBuffer
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            if (e.Button != MouseButtons.Left || !Enabled) return;
+            if (TabStop) Focus();
             Pressed = true;
             Invalidate();
         }
@@ -87,6 +168,7 @@ namespace ShadBuffer
         protected override void OnEnabledChanged(EventArgs e)
         {
             base.OnEnabledChanged(e);
+            if (!Enabled) { activationKey = Keys.None; Pressed = false; }
             Invalidate();
         }
 
@@ -102,6 +184,15 @@ namespace ShadBuffer
 
     public sealed class ToggleSwitch : PaintedControl
     {
+        protected override AccessibleObject CreateAccessibilityInstance() => new ToggleAccessibleObject(this);
+        private sealed class ToggleAccessibleObject : ControlAccessibleObject
+        {
+            private readonly ToggleSwitch toggle;
+            public ToggleAccessibleObject(ToggleSwitch toggle) : base(toggle) { this.toggle = toggle; }
+            public override AccessibleStates State => base.State | (toggle.Checked ? AccessibleStates.Checked : AccessibleStates.None);
+            public override string DefaultAction => "Toggle";
+            public override void DoDefaultAction() { if (toggle.Enabled) toggle.OnClick(EventArgs.Empty); }
+        }
         private bool isOn;
 
         public event EventHandler Toggled;
@@ -109,17 +200,25 @@ namespace ShadBuffer
         public bool Checked
         {
             get => isOn;
-            set => Change(ref isOn, value);
+            set
+            {
+                if (isOn == value) return;
+                Change(ref isOn, value);
+                if (IsHandleCreated) AccessibilityNotifyClients(AccessibleEvents.StateChange, -1);
+            }
         }
 
         public ToggleSwitch()
         {
             Size = new Size(Ui.S(44), Ui.S(24));
             Cursor = Cursors.Hand;
+            EnableKeyboardAction();
+            AccessibleRole = AccessibleRole.CheckButton;
         }
 
         protected override void OnClick(EventArgs e)
         {
+            if (!Enabled) return;
             base.OnClick(e);
             if (Enabled)
             {
@@ -159,12 +258,15 @@ namespace ShadBuffer
             {
                 graphics.FillEllipse(brush, x, gap, knob, knob);
             }
+            DrawKeyboardFocus(graphics);
         }
     }
 
     public sealed class FlatCombo : ComboBox
     {
         private const int WmPaint = 0x000F;
+        private const int WmPrint = 0x0317;
+        private const int WmPrintClient = 0x0318;
 
         public FlatCombo()
         {
@@ -181,11 +283,12 @@ namespace ShadBuffer
         protected override void WndProc(ref Message message)
         {
             base.WndProc(ref message);
-            if (message.Msg != WmPaint)
+            bool printing = message.Msg == WmPrint || message.Msg == WmPrintClient;
+            if (message.Msg != WmPaint && !printing)
             {
                 return;
             }
-            using (Graphics graphics = Graphics.FromHwnd(Handle))
+            using (Graphics graphics = printing && message.WParam != IntPtr.Zero ? Graphics.FromHdc(message.WParam) : Graphics.FromHwnd(Handle))
             using (var border = new Pen(Theme.Border))
             using (var inner = new Pen(Theme.Panel))
             using (var fill = new SolidBrush(Theme.Panel))
@@ -308,7 +411,12 @@ namespace ShadBuffer
         public string Icon
         {
             get => icon;
-            set => Change(ref icon, value);
+            set
+            {
+                string previous = IconName(icon);
+                Change(ref icon, value);
+                if (string.IsNullOrEmpty(AccessibleName) || AccessibleName == previous) AccessibleName = IconName(value);
+            }
         }
 
         public float IconSize { get; set; } = 14;
@@ -316,10 +424,34 @@ namespace ShadBuffer
         public Color HoverColor { get; set; } = Theme.Border;
         public bool Boxed { get; set; }
 
+        private static string IconName(string icon)
+        {
+            switch (icon)
+            {
+                case Icons.Gear: return "Settings";
+                case Icons.Close: return "Close";
+                case Icons.Left: return "Back";
+                case Icons.Right: return "Next";
+                case Icons.Play: return "Play";
+                case Icons.Pause: return "Pause";
+                case Icons.Stop: return "Stop";
+                case Icons.Delete: return "Delete";
+                case Icons.Copy: return "Copy";
+                case Icons.Folder: return "Open folder";
+                case Icons.Upload: return "Upload";
+                case Icons.Link: return "Open link";
+                case Icons.Retry: return "Retry";
+                default: return "Action";
+            }
+        }
+
         public IconButton(string icon)
         {
             this.icon = icon;
+            AccessibleName = IconName(icon);
             Cursor = Cursors.Hand;
+            EnableKeyboardAction();
+            AccessibleRole = AccessibleRole.PushButton;
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -329,14 +461,15 @@ namespace ShadBuffer
             var box = new Rectangle(0, 0, Width - 1, Height - 1);
             if (Boxed)
             {
-                Ui.FillRound(graphics, Hovered ? Theme.Hover : Theme.Panel, box, Ui.S(8));
+                Ui.FillRound(graphics, Enabled && (Hovered || Pressed) ? Theme.Hover : Theme.Panel, box, Ui.S(8));
                 Ui.DrawRound(graphics, Theme.Border, box, Ui.S(8));
             }
-            else if (Hovered && Enabled)
+            else if ((Hovered || Pressed) && Enabled)
             {
                 Ui.FillRound(graphics, HoverColor, box, Ui.S(8));
             }
-            Ui.DrawIcon(graphics, icon, ClientRectangle, Enabled ? IconColor : Theme.Border, IconSize);
+            Ui.DrawIcon(graphics, icon, ClientRectangle, Enabled ? IconColor : Theme.Muted, IconSize);
+            DrawKeyboardFocus(graphics);
         }
     }
 
@@ -351,7 +484,7 @@ namespace ShadBuffer
         public string Label
         {
             get => label;
-            set => Change(ref label, value);
+            set { Change(ref label, value); AccessibleName = value; }
         }
 
         public string Hint
@@ -372,7 +505,9 @@ namespace ShadBuffer
             this.hint = hint;
             Primary = primary;
             // apply has to pull focus off a hotkey box so its capture ends first
-            SetStyle(ControlStyles.Selectable, true);
+            EnableKeyboardAction();
+            AccessibleName = label;
+            AccessibleRole = AccessibleRole.PushButton;
             Cursor = Cursors.Hand;
         }
 
@@ -387,11 +522,11 @@ namespace ShadBuffer
 
             if (Primary && Enabled)
             {
-                Ui.FillRound(graphics, Hovered ? Theme.AccentHover : Theme.Accent, box, Ui.S(8));
+                Ui.FillRound(graphics, (Hovered || Pressed) ? Theme.AccentHover : Theme.Accent, box, Ui.S(8));
             }
             else
             {
-                Ui.FillRound(graphics, Hovered && Enabled ? Theme.Hover : Theme.Panel, box, Ui.S(8));
+                Ui.FillRound(graphics, (Hovered || Pressed) && Enabled ? Theme.Hover : Theme.Panel, box, Ui.S(8));
                 Ui.DrawRound(graphics, Theme.Border, box, Ui.S(8));
             }
 
@@ -412,12 +547,14 @@ namespace ShadBuffer
                 {
                     Ui.DrawLine(graphics, hint, small, new Rectangle(x + textWidth + Ui.S(8), 0, hintWidth, Height), textColor);
                 }
+                DrawKeyboardFocus(graphics);
                 return;
             }
 
             if (icon == null && string.IsNullOrEmpty(hint))
             {
                 Ui.DrawLine(graphics, label, font, ClientRectangle, textColor, TextFormatFlags.HorizontalCenter);
+                DrawKeyboardFocus(graphics);
                 return;
             }
 
@@ -432,6 +569,7 @@ namespace ShadBuffer
             {
                 Ui.DrawLine(graphics, hint, small, new Rectangle(0, 0, Width - Ui.S(14), Height), Theme.Muted, TextFormatFlags.Right);
             }
+            DrawKeyboardFocus(graphics);
         }
     }
 
@@ -452,13 +590,16 @@ namespace ShadBuffer
             this.label = label;
             this.icon = icon;
             Cursor = Cursors.Hand;
+            EnableKeyboardAction();
+            AccessibleName = label;
+            AccessibleRole = AccessibleRole.PageTab;
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics graphics = e.Graphics;
             graphics.Clear(BackColor);
-            Color color = selected || Hovered ? Theme.Text : Theme.Muted;
+            Color color = Enabled && (selected || Hovered) ? Theme.Text : Theme.Muted;
             Font font = Ui.Strong(15);
             int textWidth = Ui.Measure(label, font);
             int iconWidth = icon == null ? 0 : Ui.S(26);
@@ -475,6 +616,7 @@ namespace ShadBuffer
                     graphics.FillRectangle(brush, 0, Height - Ui.S(2), Width, Ui.S(2));
                 }
             }
+            DrawKeyboardFocus(graphics);
         }
     }
 
@@ -488,7 +630,18 @@ namespace ShadBuffer
 
         public string Icon { get; set; }
         public Action<Graphics, Rectangle> IconPainter { get; set; }
-        public bool Clickable { get; set; }
+        private bool clickable;
+        public bool Clickable
+        {
+            get => clickable;
+            set
+            {
+                clickable = value;
+                EnableKeyboardAction(value);
+                AccessibleRole = value ? AccessibleRole.PushButton : AccessibleRole.Grouping;
+                Cursor = value ? Cursors.Hand : Cursors.Default;
+            }
+        }
 
         public string Subtitle
         {
@@ -511,12 +664,13 @@ namespace ShadBuffer
         public SidebarRow(string title)
         {
             this.title = title;
+            AccessibleName = title;
         }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics graphics = e.Graphics;
-            graphics.Clear(Clickable && Hovered ? Theme.Panel : BackColor);
+            graphics.Clear(Clickable && Enabled && (Hovered || Pressed) ? Theme.Panel : BackColor);
             var iconBox = new Rectangle(Ui.S(16), 0, Ui.S(24), Height);
             if (IconPainter != null)
             {
@@ -530,18 +684,19 @@ namespace ShadBuffer
             int left = Ui.S(54);
             int width = Width - left - Ui.S(60);
             int middle = Height / 2;
-            Ui.DrawLine(graphics, title, Ui.Strong(16), new Rectangle(left, middle - Ui.S(22), width, Ui.S(23)), Theme.Text);
+            Ui.DrawLine(graphics, title, Ui.Strong(16), new Rectangle(left, middle - Ui.S(22), width, Ui.S(23)), Enabled ? Theme.Text : Theme.Muted);
             Ui.DrawLine(graphics, subtitle ?? "", Ui.Text(13), new Rectangle(left, middle + Ui.S(1), Width - left - Ui.S(16), Ui.S(19)), Theme.Muted);
 
             if (trail != null)
             {
                 Ui.DrawIcon(graphics, trail, new Rectangle(Width - Ui.S(38), 0, Ui.S(22), Height), trailColor, 15);
             }
+            DrawKeyboardFocus(graphics);
         }
 
         protected override void OnClick(EventArgs e)
         {
-            if (Clickable)
+            if (Clickable && Enabled)
             {
                 base.OnClick(e);
             }
