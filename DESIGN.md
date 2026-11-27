@@ -1,42 +1,51 @@
-# ShadBuffer Plus interface
+---
+name: ShadBuffer Plus
+description: Native Windows recording controls and a local clip library.
+colors:
+  background: "#18181B"
+  panel: "#27272A"
+  bar: "#1F1F23"
+  border: "#3F3F46"
+  text: "#F4F4F5"
+  muted: "#A1A1AA"
+  accent: "#6D5EF5"
+  error: "#FCA5A5"
+typography:
+  body:
+    fontFamily: "Segoe UI"
+    fontSize: "13px"
+  title:
+    fontFamily: "Segoe UI Semibold"
+    fontSize: "19px"
+components:
+  action:
+    backgroundColor: "{colors.panel}"
+    textColor: "{colors.text}"
+  primary-action:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.text}"
+---
 
-Native Windows capture controls, intended to be glanced at over a game. Preserve the
-existing dark graphite and violet identity. Aim for precise, familiar controls rather
-than a decorated dashboard. No perpetual animation, GPU-heavy blur or fake activity.
+# ShadBuffer Plus
 
-## Shared language
+## Overview
+Precise, familiar dark controls over a game. No perpetual animation or fake activity.
 
-* Segoe UI for native labels; Segoe UI Semibold for compact section/action emphasis.
-* Segoe MDL2 Assets icon family. Icons pair with labels or have an accessible action name.
-* Background #18181B; panel #27272A; top bar #1F1F23; borders #3F3F46.
-* Main text #F4F4F5; secondary #A1A1AA; accent #6D5EF5; error text #FCA5A5.
-* Use the existing Ui.S scaling and shared components, not unscaled one-off controls.
-* Focus has a visible light outline. Selection uses the established violet marker.
-* Tight grouping within recording actions; distinct separation from health and microphone.
+## Colors
+Use the tokens above; errors use error text, selection uses the violet accent.
 
-## Sidebar and library
+## Typography
+Segoe UI labels; Semibold for action emphasis; Segoe MDL2 Assets icons with action names.
 
-Keep the left-edge sidebar at 378 logical pixels. Header has a legible wordmark, Settings
-and Close. Replay-save is the primary explicit action. Capture/storage health is compact,
-factual, and visually secondary. Preview and unavailable states must not imply capture.
+## Layout
+378-logical-pixel left sidebar, adjacent library. Scale through Ui.S. Group recording
+actions tightly; separate compact health and microphone controls. Filters wrap with width.
 
-The adjacent library uses the same dark text fields, dropdowns and action styling. Filters
-wrap with width; the grid uses visible-row drawing. Empty results explain the next action.
-Settings reuse the same panels and controls; shortcut editing lives in the Hotkeys tab.
+## Components
+Use shared controls from src/OverlayControls.cs. Actions support Tab, Enter/Space, visible
+focus, disabled states and accessible names. Decorative paint stays outside Tab order.
+Hotkeys edit a draft; Apply validates conflicts. Never seize another app's keys.
 
-## Input
-
-Every actionable custom control participates in Tab order, has visible focus, and responds
-to Enter/Space without key-repeat triggering extra recording actions. Decorative controls
-remain outside Tab order. Disabled controls cannot dispatch actions. Icon controls expose
-accessible names; toggles expose checked state.
-
-Shortcut labels show the actual settings. They are editable, validated as a complete set,
-and checked against Windows before Apply. Restore defaults edits a draft; Apply activates
-it. No silent reassignment, capture restart or takeover of another app's keys.
-
-## Evidence
-
-Native preview renders inspected at 1280x720 and 1920x1080. Controls are also tested for
-keyboard, disabled, focus-loss and accessibility activation. A preview render is narrower
-evidence than live game capture; keep that distinction in validation notes.
+## Do's and Don'ts
+Keep status factual. Preview is not capture. Test 720p/1080p renders and keyboard paths.
+Preserved detail: [.impeccable/design-full.md](.impeccable/design-full.md).
