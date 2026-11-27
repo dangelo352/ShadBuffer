@@ -7,8 +7,8 @@ namespace ShadBuffer
 {
     public static class StartupTask
     {
-        public const string Name = "ShadBuffer";
-        public const string TrayName = "ShadBuffer Tray";
+        public const string Name = Context.AppName;
+        public const string TrayName = Context.AppName + " Tray";
 
         // no trigger, the tray helper runs this at login so it can clear the crash marker first
         public static string BuildXml(string sid, string obsRoot, bool runAsAdmin)

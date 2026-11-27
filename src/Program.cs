@@ -1,5 +1,7 @@
 using System;
 using System.Linq;
+using System.IO;
+using System.Drawing;
 using System.Windows.Forms;
 
 namespace ShadBuffer
@@ -27,6 +29,40 @@ namespace ShadBuffer
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+
+            if (args.Contains("--preview") || args.Contains("--render-preview"))
+            {
+                ctx = Context.ForSandbox(Path.Combine(Path.GetTempPath(), "ShadBufferPlus-preview"));
+                ctx.IsPreview = true;
+                var previewSettings = Settings.Load(ctx);
+                previewSettings.ReplayEnabled = false;
+                previewSettings.Save(ctx);
+                ctx.Log("Preview: creating companion");
+                using (var companion = new Companion(ctx))
+                {
+                    ctx.Log("Preview: creating sidebar");
+                    using (var preview = new OverlayForm(ctx, previewSettings, companion))
+                    {
+                        ctx.Log("Preview: displaying sidebar");
+                        int renderIndex = Array.IndexOf(args, "--render-preview");
+                        if (renderIndex >= 0)
+                        {
+                            if (renderIndex + 1 >= args.Length) throw new ArgumentException("Supply a PNG output path after --render-preview.");
+                            preview.Show();
+                            Application.DoEvents();
+                            preview.Refresh();
+                            using (var bitmap = new Bitmap(preview.Width, preview.Height))
+                            {
+                                preview.DrawToBitmap(bitmap, preview.ClientRectangle);
+                                bitmap.Save(args[renderIndex + 1], System.Drawing.Imaging.ImageFormat.Png);
+                            }
+                            return 0;
+                        }
+                        Application.Run(preview);
+                    }
+                }
+                return 0;
+            }
 
             if (args.Contains("--tray"))
             {

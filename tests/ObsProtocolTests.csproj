@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net48</TargetFramework><LangVersion>latest</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems><AssemblyName>ObsProtocolTests</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../src/ObsControl.cs" Link="ObsControl.cs" />
+    <Compile Include="../src/Context.cs" Link="Context.cs" />
+    <Compile Include="ObsProtocolTests.cs.txt" />
+  </ItemGroup>
+</Project>

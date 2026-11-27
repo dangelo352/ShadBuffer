@@ -45,6 +45,7 @@ namespace ShadBuffer
         private readonly List<Label> values = new List<Label>();
         private readonly ActionButton folderButton = new ActionButton("Show in folder", Icons.Folder);
         private readonly ActionButton copyButton = new ActionButton("Copy", Icons.Copy, false, FileHint);
+        private readonly ActionButton exportButton = new ActionButton("Trim / export…", Icons.Film);
         private readonly Panel rule = new Panel { BackColor = Theme.Border };
 
         private readonly Label uploadTitle = NewLabel(14, Theme.Text);
@@ -124,11 +125,21 @@ namespace ShadBuffer
             uploadTitle.Font = Ui.Strong(14);
             side.Controls.AddRange(new Control[]
             {
-                folderButton, copyButton, rule, uploadTitle, uploadRight, uploadBar, uploadDetail, uploadError, linkBox, uploadButton, deleteButton, cancelButton, uploadFine,
+                folderButton, copyButton, exportButton, rule, uploadTitle, uploadRight, uploadBar, uploadDetail, uploadError, linkBox, uploadButton, deleteButton, cancelButton, uploadFine,
             });
 
             folderButton.Click += (_, __) => ShowInFolder();
             copyButton.Click += (_, __) => CopyFile();
+            exportButton.Click += (_, __) =>
+            {
+                if (file == null) return;
+                video?.Pause();
+                UpdatePlayState();
+                TimeSpan duration = video != null && video.Length > TimeSpan.Zero
+                    ? video.Length : cache.Get(file.Path)?.Length ?? TimeSpan.Zero;
+                using (var dialog = new ClipExportDialog(file.Path, duration, video?.Position ?? TimeSpan.Zero))
+                    dialog.ShowDialog(FindForm());
+            };
             uploadButton.Click += (_, __) => UploadClicked();
             cancelButton.Click += (_, __) => uploads.Cancel(file.Path);
             deleteButton.Click += (_, __) =>
@@ -247,13 +258,14 @@ namespace ShadBuffer
             strip.Gap = stripGap;
 
             side.SetBounds(margin + width + Ui.S(SideGap), margin, Ui.S(SideWidth), Height - margin * 2);
+            side.AutoScroll = true;
             LayoutSide();
         }
 
         private void LayoutSide()
         {
-            int width = side.Width;
-            int y = 0;
+            int width = side.ClientSize.Width;
+            int y = side.AutoScrollPosition.Y;
             nameLabel.SetBounds(0, y, width, Ui.S(28));
             y += Ui.S(30);
             int fileHeight = TextRenderer.MeasureText(fileLabel.Text, fileLabel.Font, new Size(width, 0), TextFormatFlags.WordBreak).Height;
@@ -271,6 +283,8 @@ namespace ShadBuffer
             folderButton.SetBounds(0, y, width, Ui.S(44));
             y += Ui.S(52);
             copyButton.SetBounds(0, y, width, Ui.S(44));
+            y += Ui.S(52);
+            exportButton.SetBounds(0, y, width, Ui.S(44));
             y += Ui.S(60);
             rule.SetBounds(0, y, width, 1);
             y += Ui.S(14);

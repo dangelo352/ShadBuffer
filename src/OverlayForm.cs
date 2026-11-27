@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using System.Threading.Tasks;
 
 namespace ShadBuffer
 {
@@ -40,6 +41,10 @@ namespace ShadBuffer
         private readonly ActionButton saveButton = new ActionButton("Save clip", null, true);
         private readonly Label micValue = new Label { ForeColor = Theme.Text, BackColor = Theme.Background, TextAlign = ContentAlignment.MiddleCenter };
         private readonly Label messageLabel = new Label { ForeColor = Theme.Muted, BackColor = Theme.Background, TextAlign = ContentAlignment.BottomLeft };
+        private readonly Label healthLabel = new Label { ForeColor = Theme.Text, BackColor = Theme.Panel, Padding = new Padding(12), AutoEllipsis = true, AccessibleName = "Capture and storage health" };
+        private long? freeDisk;
+        private DateTime diskCheckAt = DateTime.MinValue;
+        private bool diskChecking;
 
         private Settings saved;
         private GalleryForm gallery;
@@ -83,6 +88,15 @@ namespace ShadBuffer
             BuildTabs();
             BuildRows();
             BuildMic();
+            healthLabel.Font = Ui.Text(12);
+            int healthTop = Ui.S(RowsTop + RowHeight * 3 + SaveBarHeight + SaveBarGap + 12);
+            healthLabel.SetBounds(Ui.S(14), healthTop, ClientSize.Width - Ui.S(28), Ui.S(116));
+            healthLabel.Visible = healthLabel.Bottom < ClientSize.Height - Ui.S(MicHeight + MessageHeight);
+            Controls.Add(healthLabel);
+            if (ctx.IsPreview)
+            {
+                recordRow.Enabled = shotRow.Enabled = replaySwitch.Enabled = saveButton.Enabled = micRow.Enabled = false;
+            }
             Controls.Add(messageLabel);
             messageLabel.Font = Ui.Text(12.5F);
             messageLabel.SetBounds(Ui.S(16), ClientSize.Height - Ui.S(MicHeight + MessageHeight) - 1, ClientSize.Width - Ui.S(32), Ui.S(MessageHeight - 8));
@@ -338,6 +352,7 @@ namespace ShadBuffer
 
         private async void ToggleReplay()
         {
+            if (ctx.IsPreview) return;
             bool on = replaySwitch.Checked;
             switching = true;
             replaySwitch.Enabled = false;
@@ -360,6 +375,7 @@ namespace ShadBuffer
 
         private async void ToggleMic()
         {
+            if (ctx.IsPreview) return;
             bool on = !micOn;
             micOn = on;
             micValue.Text = on ? "On" : "Off";
@@ -432,13 +448,14 @@ namespace ShadBuffer
             {
                 replaySwitch.Checked = status.ObsRunning ? status.Replay : saved.ReplayEnabled;
             }
-            replaySwitch.Enabled = !switching && (!status.ObsRunning || status.ScriptRunning);
+            replaySwitch.Enabled = !ctx.IsPreview && !switching && (!status.ObsRunning || status.ScriptRunning);
 
             if (status.Mic != null && (DateTime.UtcNow >= ignoreMicUntil || status.Mic == micOn))
             {
                 micOn = status.Mic.Value;
             }
             micValue.Text = micOn ? "On" : "Off";
+            RefreshHealth(status);
 
             if (DateTime.UtcNow >= messageUntil)
             {
@@ -448,15 +465,45 @@ namespace ShadBuffer
 
         private string ProblemText(ObsStatus status)
         {
+            if (ctx.IsPreview) return "Preview only. Capture, global hotkeys and Apply are disabled.";
             if (!status.ObsRunning)
             {
                 return "OBS isn't running. Record and Instant Replay will start it.";
             }
             if (!status.ScriptRunning)
             {
+                if (status.Health == "stale") return "OBS heartbeat is stale. Capture may be stalled; check OBS before recording.";
+                if (status.Health == "wrong-backend") return "Another OBS profile is running. Its recording will not be controlled.";
                 return Obs.VisiblePopup(ctx) != null ? "OBS is waiting on a popup." : "OBS is on another profile, so ShadBuffer can't control it.";
             }
             return "";
+        }
+
+        private async void RefreshHealth(ObsStatus status)
+        {
+            if (!diskChecking && DateTime.UtcNow >= diskCheckAt)
+            {
+                diskChecking = true;
+                diskCheckAt = DateTime.UtcNow.AddSeconds(15);
+                string clipsPath = saved.ClipsDir;
+                string recordingsPath = saved.RecordingsDir;
+                try
+                {
+                    freeDisk = await Task.Run(() =>
+                    {
+                        long? clips = StorageHealth.FreeBytes(clipsPath);
+                        long? recordings = StorageHealth.FreeBytes(recordingsPath);
+                        return clips.HasValue && recordings.HasValue ? Math.Min(clips.Value, recordings.Value) : clips ?? recordings;
+                    });
+                }
+                finally { diskChecking = false; }
+                if (IsDisposed) return;
+            }
+            string capture = ctx.IsPreview ? "PREVIEW — capture is off" : !status.ObsRunning ? "CAPTURE OFF" : !status.ScriptRunning ? "CAPTURE NOT READY" : status.Recording ? "RECORDING" : status.Replay ? "REPLAY BUFFER READY" : "CAPTURE IDLE";
+            string disk = freeDisk.HasValue ? Library.SizeText(freeDisk.Value) + " free on output drive(s)" : "Output drive space unavailable";
+            bool low = StorageHealth.IsLow(freeDisk, saved.LowSpaceWarningGb);
+            healthLabel.ForeColor = low ? Theme.ErrorText : Theme.Text;
+            healthLabel.Text = capture + "\n" + disk + (low ? " — low space" : "") + "\n" + (saved.EncoderMode == "low-impact" ? "Lower GPU impact" : "Balanced encoder") + " · " + saved.ReplayMemoryLimitMb + " MB replay RAM ceiling";
         }
 
         [DllImport("user32.dll")]

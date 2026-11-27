@@ -1,5 +1,13 @@
 <div align="center">
 
+# ShadBuffer Plus — personal fork
+
+This fork adds searchable/favorite clip libraries, non-destructive trimming, crash-safe
+recording options, optional game-process automation, lower-impact encoder controls,
+and a correlated command/heartbeat protocol. **Alpha: live OBS/game capture and GPU
+usage still require verification.** See [README-PLUS.md](README-PLUS.md) for building,
+previewing, tests, feature scope and limitations. Original upstream documentation follows.
+
 # ShadBuffer
 
 **Open-source instant replay for Windows, powered by OBS Studio.**

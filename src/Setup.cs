@@ -150,7 +150,7 @@ namespace ShadBuffer
             {
                 DetectEncoder(ctx, state, root);
             }
-            EncoderChoice encoder = Encoders.Build(state.EncoderBrand, state.SupportsHevc, state.SupportsAv1, settings.Codec, settings.Quality);
+            EncoderChoice encoder = Encoders.Build(state.EncoderBrand, state.SupportsHevc, state.SupportsAv1, settings);
             ctx.Log("Encoder " + encoder.Id);
             DisplayInfo canvas = SystemInfo.CanvasFor(settings);
             ProfileWriter.WriteAssets(ctx);
@@ -158,7 +158,7 @@ namespace ShadBuffer
             ProfileWriter.WriteCollection(ctx, settings, canvas);
         }
 
-        // nobody's there to answer obs's safe mode question at login, so a leftover marker would stop recording
+        // Retain crash-recovery evidence instead of silently bypassing OBS safe mode.
         public static void ClearCrashMarker(Context ctx)
         {
             string folder = Path.Combine(ctx.ConfigDir, ".sentinel");
@@ -170,12 +170,11 @@ namespace ShadBuffer
             {
                 try
                 {
-                    File.Delete(file);
-                    ctx.Log("OBS didn't shut down cleanly last time, skipping its safe mode question");
+                    ctx.Log("OBS recovery marker retained. Resolve any OBS recovery prompt before capture can start.");
                 }
                 catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
                 {
-                    ctx.Log("Couldn't clear the crash marker: " + e.Message);
+                    ctx.Log("Couldn't inspect the crash marker: " + e.Message);
                 }
             }
         }

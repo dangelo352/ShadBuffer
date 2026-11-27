@@ -13,7 +13,7 @@ namespace ShadBuffer
     public static class Obs
     {
         public static readonly Version MinVersion = new Version(31, 0);
-        public const string LaunchArgs = "--profile \"ShadBuffer\" --collection \"ShadBuffer\" --startreplaybuffer --minimize-to-tray";
+        public static readonly string LaunchArgs = "--profile \"" + Context.AppName + "\" --collection \"" + Context.AppName + "\" --startreplaybuffer --minimize-to-tray";
 
         private const uint WmClose = 0x0010;
         private const int CloseRetryMs = 1000;
@@ -64,27 +64,33 @@ namespace ShadBuffer
 
         public static bool IsRunning(Context ctx)
         {
-            return Running(ctx).Count > 0;
+            var processes = Running(ctx);
+            try { return processes.Count > 0; }
+            finally { foreach (var p in processes) p.Dispose(); }
+        }
+
+        internal static bool IsProcessRunning(Context ctx, int id)
+        {
+            var processes = Running(ctx);
+            try { return id > 0 && processes.Any(p => p.Id == id); }
+            finally { foreach (var p in processes) p.Dispose(); }
         }
 
         public static int ProcessId(Context ctx)
         {
-            Process first = Running(ctx).FirstOrDefault();
-            return first?.Id ?? 0;
+            var processes = Running(ctx);
+            try { return processes.Count == 1 ? processes[0].Id : 0; }
+            finally { foreach (var p in processes) p.Dispose(); }
         }
 
-        // obs can hang on its way out, ending its task stops an admin obs without a prompt
+        // Explicit emergency operation, restricted to the identified managed backend.
         public static void ForceEnd(Context ctx)
         {
-            if (!ctx.IsSandbox)
-            {
-                StartupTask.End();
-                return;
-            }
-            foreach (Process process in Running(ctx))
-            {
-                process.Kill();
-            }
+            // Never end the startup task or every obs64 process: another profile may be running.
+            var status = ObsControl.ReadStatus(ctx);
+            if (!status.ScriptRunning || status.BackendProcessId <= 0 || status.Recording)
+                throw new SetupException("Cannot safely identify an idle managed OBS process to end.");
+            using (var process = Process.GetProcessById(status.BackendProcessId)) process.Kill();
         }
 
         public static bool WaitForExit(Context ctx, int timeoutMs)
@@ -104,26 +110,25 @@ namespace ShadBuffer
         // asks obs to close the normal way so it doesn't flag a crash on next launch
         public static bool Close(Context ctx, int timeoutMs)
         {
+            if (!IsRunning(ctx)) return true;
+            var status = ObsControl.ReadStatus(ctx);
+            if (!status.ScriptRunning || status.BackendProcessId <= 0 || status.Recording) return false;
+            if (!ObsControl.Send(ctx, ObsControl.Quit)) return false;
             Stopwatch timer = Stopwatch.StartNew();
-            for (int attempt = 1; timer.ElapsedMilliseconds < timeoutMs; attempt++)
+            while (timer.ElapsedMilliseconds < timeoutMs)
             {
-                if (!IsRunning(ctx))
-                {
-                    return true;
-                }
-                PostClose(ctx, attempt <= PopupCloseAttempts);
-                if (WaitForExit(ctx, CloseRetryMs))
-                {
-                    return true;
-                }
+                if (!IsProcessRunning(ctx, status.BackendProcessId)) return true;
+                Thread.Sleep(100);
             }
-            return !IsRunning(ctx);
+            return !IsProcessRunning(ctx, status.BackendProcessId);
         }
 
         // popups go first, closing the main window while one is up can hang obs on its way out
         private static void PostClose(Context ctx, bool popupsFirst)
         {
-            var ids = new HashSet<uint>(Running(ctx).Select(p => (uint)p.Id));
+            var status = ObsControl.ReadStatus(ctx);
+            var ids = new HashSet<uint>();
+            if (status.ScriptRunning && status.BackendProcessId > 0) ids.Add((uint)status.BackendProcessId);
             var main = new List<IntPtr>();
             var popups = new List<IntPtr>();
 
@@ -159,7 +164,11 @@ namespace ShadBuffer
         // limited rights are enough here, so this works on an admin obs from a non admin app
         public static DateTime? StartTimeUtc(Context ctx)
         {
-            int id = ProcessId(ctx);
+            return StartTimeUtc(ctx, ProcessId(ctx));
+        }
+
+        internal static DateTime? StartTimeUtc(Context ctx, int id)
+        {
             if (id == 0)
             {
                 return null;
@@ -184,7 +193,9 @@ namespace ShadBuffer
         // a visible window that isn't the main one, so the error can say what's in the way
         public static string VisiblePopup(Context ctx)
         {
-            var ids = new HashSet<uint>(Running(ctx).Select(p => (uint)p.Id));
+            var status = ObsControl.ReadStatus(ctx);
+            var ids = new HashSet<uint>();
+            if (status.ScriptRunning && status.BackendProcessId > 0) ids.Add((uint)status.BackendProcessId);
             string found = null;
             EnumWindows((window, _) =>
             {
@@ -211,14 +222,20 @@ namespace ShadBuffer
             {
                 return all.ToList();
             }
-            return all.Where(p => IsInside(p, ctx.SandboxObsRoot)).ToList();
+            var matched = new List<Process>();
+            foreach (var process in all)
+            {
+                if (IsInside(process, ctx.SandboxObsRoot)) matched.Add(process);
+                else process.Dispose();
+            }
+            return matched;
         }
 
         private static bool IsInside(Process process, string root)
         {
             try
             {
-                return process.MainModule.FileName.StartsWith(root, StringComparison.OrdinalIgnoreCase);
+                return process.MainModule.FileName.StartsWith(Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
             }
             catch (Exception)
             {

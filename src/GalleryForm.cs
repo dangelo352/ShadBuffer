@@ -32,6 +32,18 @@ namespace ShadBuffer
         private readonly SegmentToggle sort = new SegmentToggle("Recently modified", "Biggest first") { BackColor = Theme.Bar };
         private readonly LibraryGrid grid;
 
+        private readonly FlowLayoutPanel tools = new FlowLayoutPanel { BackColor = Theme.Bar, WrapContents = true };
+        private readonly TextBox search = new TextBox { BackColor = Theme.Panel, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle, AccessibleName = "Search filenames and game folders" };
+        private readonly ComboBox dateFilter = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, AccessibleName = "Date filter" };
+        private readonly CheckBox favoritesOnly = new CheckBox { Text = "Favorites only (star a video)", AutoSize = true, ForeColor = Theme.Text };
+        private readonly Button clearFilters = new Button { Text = "Clear filters", AutoSize = true };
+        private readonly Button refresh = new Button { Text = "Refresh (F5)", AutoSize = true };
+        private readonly Label summary = new Label { ForeColor = Theme.Muted, AutoEllipsis = true, UseMnemonic = false, TextAlign = ContentAlignment.MiddleLeft };
+        private readonly LibraryFavorites favorites;
+        private string diskSummary = "";
+        private bool scanning;
+        private List<LibraryFile> visibleFiles = new List<LibraryFile>();
+        private bool Filtered => search.TextLength > 0 || dateFilter.SelectedIndex > 0 || favoritesOnly.Checked;
         private PlayerPanel player;
         private SettingsPanel settings;
         private List<LibraryFolder> folders = new List<LibraryFolder>();
@@ -49,6 +61,7 @@ namespace ShadBuffer
             this.owner = owner;
             this.dock = dock;
             this.draft = draft;
+            favorites = new LibraryFavorites(System.IO.Path.Combine(ctx.AppDir, "library-favorites.json"));
 
             Owner = dock;
             Text = Context.AppName;
@@ -77,6 +90,26 @@ namespace ShadBuffer
             grid = new LibraryGrid(cache);
             grid.FolderOpened += OpenFolder;
             grid.FileOpened += OpenFile;
+            grid.IsFavorite = favorites.Contains;
+            grid.FavoriteToggled += file =>
+            {
+                favorites.Toggle(file.Path);
+                ShowCurrentGrid();
+            };
+            dateFilter.Items.AddRange(new object[] { "Any time", "Last 24 hours", "Last 7 days", "Last 30 days" });
+            dateFilter.SelectedIndex = 0;
+            search.Width = Ui.S(240);
+            dateFilter.Width = Ui.S(140);
+            search.Font = dateFilter.Font = Ui.Text(12);
+            tools.Padding = new Padding(Ui.S(16), Ui.S(8), Ui.S(12), Ui.S(4));
+            tools.Controls.AddRange(new Control[] { new Label { Text = "Search", AutoSize = true, ForeColor = Theme.Muted, Padding = new Padding(0, Ui.S(4), 0, 0) }, search, dateFilter, favoritesOnly, clearFilters, refresh });
+            search.TextChanged += (_, __) => ShowCurrentGrid();
+            dateFilter.SelectedIndexChanged += (_, __) => ShowCurrentGrid();
+            favoritesOnly.CheckedChanged += (_, __) => ShowCurrentGrid();
+            clearFilters.Click += (_, __) => { search.Clear(); dateFilter.SelectedIndex = 0; favoritesOnly.Checked = false; };
+            refresh.Click += (_, __) => Rescan();
+            Controls.Add(tools);
+            Controls.Add(summary);
             Controls.Add(grid);
 
             KeyDown += OnKey;
@@ -88,8 +121,10 @@ namespace ShadBuffer
             ShowingSettings = false;
             player?.Unload();
             Kind = kind;
+            folders = new List<LibraryFolder>();
             openFolder = null;
             openFile = null;
+            ShowCurrentGrid();
             Bounds = area;
             ShowPanel();
             Render();
@@ -165,6 +200,7 @@ namespace ShadBuffer
         protected override void OnFormClosed(FormClosedEventArgs e)
         {
             player?.Unload();
+            ++scanNumber;
             cache.Dispose();
             base.OnFormClosed(e);
         }
@@ -180,7 +216,18 @@ namespace ShadBuffer
 
         private void OnKey(object sender, KeyEventArgs e)
         {
-            if (e.KeyCode == Keys.Escape)
+            if (e.Control && e.KeyCode == Keys.F && !ShowingSettings && openFile == null)
+            {
+                search.Focus();
+                search.SelectAll();
+                e.SuppressKeyPress = true;
+            }
+            else if (e.KeyCode == Keys.F5 && !ShowingSettings && openFile == null)
+            {
+                Rescan();
+                e.SuppressKeyPress = true;
+            }
+            else if (e.KeyCode == Keys.Escape)
             {
                 dock.CloseIfIdle();
             }
@@ -194,16 +241,23 @@ namespace ShadBuffer
         private async void Rescan()
         {
             int number = ++scanNumber;
+            scanning = true;
+            refresh.Enabled = false;
+            summary.Text = "Scanning library...";
             Settings saved = Settings.Load(ctx);
             string root = Kind == LibraryKind.Clips ? saved.ClipsDir : saved.RecordingsDir;
             ObsStatus status = ObsControl.ReadStatus(ctx);
             DateTime? writing = Kind == LibraryKind.Recordings && status.Recording ? status.RecordingSinceUtc ?? DateTime.UtcNow : (DateTime?)null;
 
-            List<LibraryFolder> found = await Task.Run(() => Library.Scan(root, writing));
+            string storage = "";
+            List<LibraryFolder> found = await Task.Run(() => { storage = LibraryQuery.Storage(root); return Library.Scan(root, writing); });
             if (IsDisposed || number != scanNumber)
             {
                 return;
             }
+            scanning = false;
+            refresh.Enabled = true;
+            diskSummary = storage;
             folders = found;
             if (openFolder != null)
             {
@@ -230,32 +284,26 @@ namespace ShadBuffer
 
         private void ShowCurrentGrid()
         {
-            if (openFolder != null)
-            {
-                grid.ShowFiles(Library.Sorted(openFolder, BySize));
-            }
+            int[] days = { 0, 1, 7, 30 };
+            visibleFiles = LibraryQuery.Select(folders, openFolder?.Name, search.Text,
+                days[Math.Max(0, dateFilter.SelectedIndex)], favoritesOnly.Checked, favorites.Contains, BySize, DateTime.Now);
+            string empty = Filtered ? "No matching videos. Try other words or clear the filters." : EmptyText();
+            if (openFolder != null || Filtered)
+                grid.ShowFiles(visibleFiles, empty);
             else
-            {
-                grid.ShowFolders(Library.Sorted(folders, BySize), Noun, EmptyText());
-            }
+                grid.ShowFolders(Library.Sorted(folders, BySize), Noun, empty);
+            var all = folders.SelectMany(f => f.Files).ToList();
+            summary.Text = (scanning ? "Scanning...  |  " : "") + Library.Plural(visibleFiles.Count, Noun) + " shown | " + Library.SizeText(visibleFiles.Sum(f => f.Size))
+                + "   |   Library: " + Library.Plural(all.Count, Noun) + " | " + Library.SizeText(all.Sum(f => f.Size))
+                + "   |   " + diskSummary + (favorites.Error == null ? "" : "   |   " + favorites.Error);
         }
 
-        private void OnSortChanged()
-        {
-            if (openFolder != null)
-            {
-                grid.UpdateFiles(Library.Sorted(openFolder, BySize));
-            }
-            else
-            {
-                grid.UpdateFolders(Library.Sorted(folders, BySize));
-            }
-        }
+        private void OnSortChanged() { ShowCurrentGrid(); }
 
         private void OpenFolder(LibraryFolder folder)
         {
             openFolder = folder;
-            grid.ShowFiles(Library.Sorted(folder, BySize));
+            ShowCurrentGrid();
             Render();
         }
 
@@ -270,7 +318,7 @@ namespace ShadBuffer
                 LayoutPage();
             }
             Render();
-            player.Open(Library.Sorted(openFolder, BySize), file, openFolder.Name);
+            player.Open(visibleFiles, file, openFolder?.Name ?? "Search results");
         }
 
         private void GoBack()
@@ -317,8 +365,9 @@ namespace ShadBuffer
             {
                 settings.Visible = ShowingSettings;
             }
-            backButton.Visible = !ShowingSettings && openFolder != null;
+            backButton.Visible = !ShowingSettings && (openFolder != null || openFile != null);
             sort.Visible = !ShowingSettings && openFile == null;
+            tools.Visible = summary.Visible = grid.Visible;
 
             if (ShowingSettings)
             {
@@ -329,7 +378,7 @@ namespace ShadBuffer
                 string root = Kind == LibraryKind.Clips ? "Clips" : "Recordings";
                 if (openFile != null)
                 {
-                    crumb.Set(null, Part(root, GoToRoot), Part(openFolder.Name, GoToFolder), Part(Library.When(openFile.Modified), null));
+                    crumb.Set(null, Part(root, GoToRoot), Part(openFolder?.Name ?? "Search results", GoToFolder), Part(Library.When(openFile.Modified), null));
                 }
                 else if (openFolder != null)
                 {
@@ -364,7 +413,7 @@ namespace ShadBuffer
             int square = Ui.S(44);
             int top = (bar.Height - square) / 2;
             int x = Ui.S(16);
-            if (!ShowingSettings && openFolder != null)
+            if (!ShowingSettings && (openFolder != null || openFile != null))
             {
                 backButton.SetBounds(x, top, square, square);
                 x += square + Ui.S(14);
@@ -379,7 +428,10 @@ namespace ShadBuffer
             crumb.SetBounds(x, top, Math.Max(0, right - x), square);
 
             var body = new Rectangle(1, barHeight + 1, width - 2, height - barHeight - 2);
-            grid.Bounds = body;
+            int toolsHeight = tools.GetPreferredSize(new Size(Math.Max(1, width - 2), 0)).Height;
+            tools.SetBounds(1, body.Top, body.Width, toolsHeight);
+            summary.SetBounds(Ui.S(24), tools.Bottom, Math.Max(1, width - Ui.S(48)), Ui.S(44));
+            grid.Bounds = new Rectangle(body.X, summary.Bottom, body.Width, Math.Max(1, body.Bottom - summary.Bottom));
             if (player != null)
             {
                 player.Bounds = body;

@@ -104,6 +104,20 @@ namespace ShadBuffer
             }
         }
 
+        public static EncoderChoice Build(string brand, bool hevc, bool av1, Settings settings)
+        {
+            var choice = Build(brand, hevc, av1, settings.Codec, settings.Quality);
+            if (brand == BrandNvidia && settings.Codec != CodecCpu)
+            {
+                // Keep lookahead/multipass off: these compete with games and inference for GPU work.
+                choice.Settings["preset"] = settings.EncoderMode == "low-impact" ? "p3" : "p5";
+                choice.Settings["lookahead"] = false;
+                choice.Settings["multipass"] = "disabled";
+                choice.Settings["psycho_aq"] = false;
+            }
+            return choice;
+        }
+
         private static EncoderChoice Nvenc(string codec, int quality)
         {
             return new EncoderChoice

@@ -17,7 +17,7 @@ namespace ShadBuffer
         private const int ItemWidth = 232;
         private const int ItemGapX = 16;
         private const int ItemGapY = 20;
-        private const int ItemTextHeight = 50;
+        private const int ItemTextHeight = 74;
         private const int WheelStep = 90;
         private const int BarWidth = 6;
         private const int BarMinHeight = 40;
@@ -34,6 +34,8 @@ namespace ShadBuffer
 
         public event Action<LibraryFolder> FolderOpened;
         public event Action<LibraryFile> FileOpened;
+        public event Action<LibraryFile> FavoriteToggled;
+        public Func<string, bool> IsFavorite { get; set; } = _ => false;
 
         public LibraryGrid(MediaCache cache)
         {
@@ -51,10 +53,11 @@ namespace ShadBuffer
             Reset();
         }
 
-        public void ShowFiles(List<LibraryFile> files)
+        public void ShowFiles(List<LibraryFile> files, string empty = "No videos in this folder.")
         {
             folders = null;
             this.files = files;
+            this.empty = empty;
             Reset();
         }
 
@@ -126,13 +129,14 @@ namespace ShadBuffer
 
         private int TileAt(Point point)
         {
-            for (int i = 0; i < Count; i++)
-            {
-                if (Tile(i).Contains(point))
-                {
-                    return i;
-                }
-            }
+            Metrics(out int columns, out int tileWidth, out int tileHeight, out int gapX, out int gapY);
+            int x = point.X - Ui.S(Inset);
+            int y = point.Y + scroll - Ui.S(Inset);
+            if (x < 0 || y < 0) return -1;
+            int column = x / (tileWidth + gapX);
+            int row = y / (tileHeight + gapY);
+            int index = row * columns + column;
+            if (column < columns && index < Count && Tile(index).Contains(point)) return index;
             return -1;
         }
 
@@ -161,7 +165,10 @@ namespace ShadBuffer
                 return;
             }
 
-            for (int i = 0; i < Count; i++)
+            Metrics(out int columns, out int _, out int tileHeight, out int _, out int gapY);
+            int firstRow = Math.Max(0, (scroll - Ui.S(Inset)) / (tileHeight + gapY));
+            int lastRow = Math.Max(firstRow, (scroll + Height) / (tileHeight + gapY) + 1);
+            for (int i = firstRow * columns; i < Math.Min(Count, (lastRow + 1) * columns); i++)
             {
                 Rectangle tile = Tile(i);
                 if (tile.Bottom < 0 || tile.Top > Height)
@@ -206,11 +213,21 @@ namespace ShadBuffer
             Ui.DrawLine(graphics, Library.When(folder.Modified), Ui.Text(12.5F), new Rectangle(tile.X + pad, y, width, Ui.S(18)), Theme.Muted, TextFormatFlags.HorizontalCenter);
         }
 
+        private Rectangle FavoriteBox(Rectangle tile)
+        {
+            return new Rectangle(tile.Right - Ui.S(38), tile.Top + Ui.S(6), Ui.S(32), Ui.S(32));
+        }
+
         private void DrawFile(Graphics graphics, LibraryFile file, Rectangle tile, bool hovered)
         {
             var thumb = new Rectangle(tile.X, tile.Y, tile.Width, tile.Width * 9 / 16);
             VideoThumb.Draw(graphics, thumb, cache.Get(file.Path), hovered ? Theme.Accent : Theme.Border, 1F, 9, 8, 12);
+            Rectangle star = FavoriteBox(tile);
+            Ui.FillRound(graphics, Theme.Background, star, Ui.S(5));
+            Ui.DrawLine(graphics, IsFavorite(file.Path) ? "\u2605" : "\u2606", Ui.Text(20), star, IsFavorite(file.Path) ? Theme.Accent : Theme.Text, TextFormatFlags.HorizontalCenter);
             int y = thumb.Bottom + Ui.S(8);
+            Ui.DrawLine(graphics, file.Name, Ui.Strong(14), new Rectangle(tile.X, y, tile.Width, Ui.S(21)), Theme.Text);
+            y += Ui.S(23);
             Ui.DrawLine(graphics, Library.When(file.Modified), Ui.Strong(14), new Rectangle(tile.X, y, tile.Width, Ui.S(21)), Theme.Text);
             y += Ui.S(23);
             Ui.DrawLine(graphics, Library.SizeText(file.Size), Ui.Text(12.5F), new Rectangle(tile.X, y, tile.Width, Ui.S(18)), Theme.Muted);
@@ -274,7 +291,10 @@ namespace ShadBuffer
             }
             else if (files != null)
             {
-                FileOpened?.Invoke(files[index]);
+                if (FavoriteBox(Tile(index)).Contains(e.Location))
+                    FavoriteToggled?.Invoke(files[index]);
+                else
+                    FileOpened?.Invoke(files[index]);
             }
         }
 

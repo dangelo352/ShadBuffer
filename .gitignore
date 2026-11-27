@@ -2,3 +2,6 @@ bin/
 obj/
 .vs/
 *.user
+work-temp/
+artifacts/
+TestResults/

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Web.Script.Serialization;
+using System;
 
 namespace ShadBuffer
 {
@@ -15,7 +16,7 @@ namespace ShadBuffer
 
         public int ClipSeconds { get; set; } = 120;
         public string SaveHotkey { get; set; } = "Alt+F10";
-        public string OverlayHotkey { get; set; } = "Alt+X";
+        public string OverlayHotkey { get; set; } = "Alt+Z";
         public string RecordHotkey { get; set; } = "Alt+F9";
         public string ScreenshotHotkey { get; set; } = "Alt+F1";
         public string ReplayHotkey { get; set; } = "Alt+Shift+F10";
@@ -38,18 +39,36 @@ namespace ShadBuffer
         public string DesktopDevice { get; set; } = DeviceDefault;
         public bool SeparateTracks { get; set; }
 
-        public bool StartAtLogin { get; set; } = true;
-        public bool RunAsAdmin { get; set; } = true;
-        public bool GameBarOff { get; set; } = true;
+        public bool StartAtLogin { get; set; }
+        public bool RunAsAdmin { get; set; }
+        public bool GameBarOff { get; set; }
+
+        public string EncoderMode { get; set; } = "balanced";
+        public int ReplayMemoryLimitMb { get; set; } = 1024;
+        public bool CrashSafeRecording { get; set; } = true;
+        public int LowSpaceWarningGb { get; set; } = 10;
+        public bool AutoRecordGames { get; set; }
+        public string AutoRecordExecutables { get; set; } = "";
 
         public bool ReplayEnabled { get; set; } = true;
         public bool KappaNoticeSeen { get; set; }
 
         public static Settings Load(Context ctx)
         {
-            Settings settings = File.Exists(ctx.SettingsPath)
-                ? new JavaScriptSerializer().Deserialize<Settings>(File.ReadAllText(ctx.SettingsPath))
-                : new Settings();
+            Settings settings = new Settings();
+            if (File.Exists(ctx.SettingsPath))
+            {
+                try { settings = ReadSettings(ctx.SettingsPath); }
+                catch (Exception e) when (e is IOException || e is ArgumentException || e is InvalidOperationException)
+                {
+                    if (!File.Exists(ctx.SettingsPath + ".bak"))
+                        throw new SetupException("Settings could not be read. Preserve settings.json and restore its backup before continuing: " + e.Message);
+                    try { settings = ReadSettings(ctx.SettingsPath + ".bak"); }
+                    catch (Exception backup) when (backup is IOException || backup is ArgumentException || backup is InvalidOperationException)
+                    { throw new SetupException("Settings and their backup could not be read. Neither file has been replaced."); }
+                    ctx.Log("Settings read from previous-version backup; primary was unreadable.");
+                }
+            }
             if (string.IsNullOrEmpty(settings.ClipsDir))
             {
                 settings.ClipsDir = ctx.ClipsDir;
@@ -61,10 +80,16 @@ namespace ShadBuffer
             return settings;
         }
 
+        private static Settings ReadSettings(string path)
+        {
+            return new JavaScriptSerializer().Deserialize<Settings>(File.ReadAllText(path))
+                ?? throw new InvalidOperationException("Settings cannot be null.");
+        }
+
         public void Save(Context ctx)
         {
             Directory.CreateDirectory(ctx.AppDir);
-            File.WriteAllText(ctx.SettingsPath, ToJson());
+            AtomicFile.Write(ctx.SettingsPath, ToJson());
         }
 
         public Settings Clone()
@@ -105,6 +130,9 @@ namespace ShadBuffer
             a.ScreenshotHotkey = b.ScreenshotHotkey;
             a.ReplayHotkey = b.ReplayHotkey;
             a.MicHotkey = b.MicHotkey;
+            a.LowSpaceWarningGb = b.LowSpaceWarningGb;
+            a.AutoRecordGames = b.AutoRecordGames;
+            a.AutoRecordExecutables = b.AutoRecordExecutables;
             return a.ToJson() != b.ToJson();
         }
     }

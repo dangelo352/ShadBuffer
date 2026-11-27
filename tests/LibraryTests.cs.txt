@@ -1,0 +1,77 @@
+using System;
+using System.IO;
+using System.Linq;
+using ShadBuffer;
+
+public static class LibraryTests
+{
+    private static int checks;
+    private static void Check(bool ok, string message)
+    {
+        if (!ok) throw new Exception(message);
+        checks++;
+    }
+    public static int Main()
+    {
+        string tempBase = Path.GetFullPath(Path.GetTempPath()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string tempName = "shadbuffer-library-" + Guid.NewGuid().ToString("N");
+        string root = Path.GetFullPath(Path.Combine(tempBase, tempName));
+        Directory.CreateDirectory(root);
+        try
+        {
+            DateTime now = new DateTime(2026, 11, 27, 12, 0, 0);
+            var game = new LibraryFolder { Name = "Space Game" };
+            game.Files.Add(new LibraryFile { Name = "Victory.MP4", Path = "C:\\clips\\Victory.MP4", Size = 20, Modified = now.AddHours(-2) });
+            game.Files.Add(new LibraryFile { Name = "Defeat.mkv", Path = "C:\\clips\\Defeat.mkv", Size = 50, Modified = now.AddDays(-8) });
+            var desktop = new LibraryFolder { Name = "Desktop" };
+            desktop.Files.Add(new LibraryFile { Name = "Victory.webm", Path = "C:\\clips\\desktop.webm", Size = 30, Modified = now.AddDays(-2) });
+            var folders = new[] { game, desktop };
+            Func<string, bool> fav = p => p == game.Files[0].Path;
+            Check(LibraryQuery.Select(folders, null, "GAME victory", 0, false, fav, false, now).Single() == game.Files[0], "Search must match filename and folder words, case insensitive");
+            Check(LibraryQuery.Select(folders, null, "  victory \t", 0, false, fav, false, now).Count == 2, "Whitespace search and cross-folder search");
+            Check(LibraryQuery.Select(folders, "Desktop", "", 0, false, fav, false, now).Count == 1, "Folder scope");
+            Check(LibraryQuery.Select(folders, null, "", 1, false, fav, false, now).Count == 1, "24 hour filter");
+            Check(LibraryQuery.Select(folders, null, "", 7, false, fav, false, now).Count == 2, "7 day filter");
+            Check(LibraryQuery.Select(folders, null, "", 0, true, fav, true, now).Single() == game.Files[0], "Favorites filter");
+            Check(LibraryQuery.Select(folders, null, "", 0, false, fav, true, now).First() == game.Files[1], "Size ordering");
+            Check(LibraryQuery.Select(folders, null, "", 0, false, fav, false, now).First() == game.Files[0], "Date ordering");
+            Check(LibraryQuery.Select(folders, null, "missing", 30, false, fav, false, now).Count == 0, "No results");
+            Check(Library.SizeText(0) == "0 B", "Empty storage must be zero");
+            Check(new LibraryFolder().Modified == DateTime.MinValue, "Empty folder is safe");
+            string path = Path.Combine(root, "library-favorites.json");
+            var favorites = new LibraryFavorites(path);
+            Check(favorites.Toggle(game.Files[0].Path), "Save favorite");
+            Check(new LibraryFavorites(path).Contains(game.Files[0].Path.ToUpperInvariant()), "Favorites persist case insensitively");
+            Check(favorites.Toggle(desktop.Files[0].Path) && File.Exists(path + ".bak"), "Atomic save retains backup");
+            Check(favorites.Toggle(game.Files[0].Path), "Remove favorite");
+            Check(!new LibraryFavorites(path).Contains(game.Files[0].Path) && new LibraryFavorites(path).Contains(desktop.Files[0].Path), "Removal preserves other favorite");
+            File.WriteAllText(path, "{broken json");
+            var broken = new LibraryFavorites(path);
+            Check(!broken.Toggle("new") && File.ReadAllText(path) == "{broken json" && broken.Error != null, "Corrupt favorites never overwritten");
+            string blocked = Path.Combine(root, "blocked");
+            File.WriteAllText(blocked, "keep");
+            var failing = new LibraryFavorites(Path.Combine(blocked, "favorites.json"));
+            Check(!failing.Toggle("new") && !failing.Contains("new"), "Failed persistence must not change memory");
+            string gameDir = Path.Combine(root, "Game");
+            Directory.CreateDirectory(gameDir);
+            File.WriteAllText(Path.Combine(root, "loose.mp4"), "video");
+            File.WriteAllText(Path.Combine(gameDir, "nested.mkv"), "video");
+            File.WriteAllText(Path.Combine(root, "ignored.txt"), "text");
+            File.WriteAllText(Path.Combine(root, "empty.mp4"), "");
+            Check(Library.Scan(root, null).Sum(f => f.Files.Count) == 2, "Scan includes game and loose videos, ignores nonvideos and empty files");
+            Check(Library.Scan(root, DateTime.UtcNow.AddSeconds(-1)).Count == 0, "Active recording protection applies in game folders too");
+            Check(LibraryQuery.Storage(root).Contains(" free on "), "Disk free summary");
+            Console.WriteLine("PASS: " + checks + " library checks; no recorder launched.");
+            return 0;
+        }
+        finally
+        {
+            string resolved = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (!string.Equals(Path.GetDirectoryName(resolved), tempBase, StringComparison.OrdinalIgnoreCase)
+                || Path.GetFileName(resolved) != tempName
+                || (File.GetAttributes(resolved) & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidOperationException("Refusing cleanup outside the exact generated temporary directory: " + resolved);
+            Directory.Delete(resolved, true);
+        }
+    }
+}

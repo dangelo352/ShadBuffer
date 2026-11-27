@@ -5,17 +5,19 @@
     <TargetFramework>net48</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
     <LangVersion>latest</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
     <RootNamespace>ShadBuffer</RootNamespace>
-    <AssemblyName>ShadBuffer</AssemblyName>
+    <AssemblyName>ShadBufferPlus</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.4.0</Version>
-    <Product>ShadBuffer</Product>
-    <Description>Sets up OBS as an always-on clip recorder</Description>
+    <Version>0.5.0</Version>
+    <Product>ShadBuffer Plus</Product>
+    <Description>Game recording, instant replay and a local clip library</Description>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <DebugType>none</DebugType>
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="src\**\*.cs" />
     <Reference Include="System.Web.Extensions" />
     <Reference Include="Microsoft.CSharp" />
     <Reference Include="PresentationCore" />

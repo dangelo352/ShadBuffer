@@ -26,11 +26,11 @@ namespace ShadBuffer
             Directory.CreateDirectory(settings.RecordingsDir);
             string clips = settings.ClipsDir.Replace('\\', '/');
             int tracks = settings.SeparateTracks ? SplitRecordTracks : SingleTrack;
-            int memoryMb = SystemInfo.ReplayMemoryMb(settings.ClipSeconds);
+            int memoryMb = Math.Min(SystemInfo.ReplayMemoryMb(settings.ClipSeconds), Math.Max(128, Math.Min(8192, settings.ReplayMemoryLimitMb)));
             Hotkey hotkey = Hotkey.Parse(settings.SaveHotkey) ?? Hotkey.Parse(FallbackSaveHotkey);
             OutputSize(canvas, settings.OutputHeight, out int outputWidth, out int outputHeight);
             // hybrid survives a crash, but it flags every track as default so players pick the wrong one
-            string format = settings.SeparateTracks ? "mp4" : "hybrid_mp4";
+            string format = settings.CrashSafeRecording ? "mkv" : settings.SeparateTracks ? "mp4" : "hybrid_mp4";
 
             string ini = $@"[General]
 Name={Context.AppName}

@@ -15,8 +15,8 @@ namespace ShadBuffer
     // stays in the tray, listens for the overlay hotkey and watches obs
     public sealed class Companion : ApplicationContext
     {
-        private const string MutexName = @"Local\ShadBuffer.Companion";
-        private const string QuitEventName = @"Local\ShadBuffer.Quit";
+        private const string MutexName = @"Local\ShadBufferPlus.Companion";
+        private const string QuitEventName = @"Local\ShadBufferPlus.Quit";
         private const int OverlayHotkeyId = 1;
         private const int TestHotkeyId = 2;
         private const int RecordHotkeyId = 3;
@@ -28,6 +28,7 @@ namespace ShadBuffer
         private const int SaveDelayMs = 300;
 
         private readonly Context ctx;
+        private readonly AutoRecordingController autoRecording;
         private readonly NotifyIcon tray;
         private readonly HotkeyWindow window;
         private readonly System.Windows.Forms.Timer timer;
@@ -47,6 +48,7 @@ namespace ShadBuffer
         public Companion(Context ctx)
         {
             this.ctx = ctx;
+            autoRecording = new AutoRecordingController(ctx);
             quitEvent = new EventWaitHandle(false, EventResetMode.ManualReset, QuitEventName);
 
             window = new HotkeyWindow(OnHotkey);
@@ -203,6 +205,7 @@ namespace ShadBuffer
 
         public void SaveClip()
         {
+            if (ctx.IsPreview) return;
             overlay?.CloseIfIdle();
             Task.Run(async () =>
             {
@@ -217,6 +220,8 @@ namespace ShadBuffer
 
         public void ToggleRecording()
         {
+            if (ctx.IsPreview) return;
+            autoRecording.ManualOverride();
             bool starting = !ObsControl.ReadStatus(ctx).Recording;
             if (starting)
             {
@@ -227,6 +232,7 @@ namespace ShadBuffer
 
         public void TakeScreenshot()
         {
+            if (ctx.IsPreview) return;
             overlay?.CloseIfIdle();
             RunAfterFocus(SaveDelayMs, () => ObsControl.TakeScreenshot(ctx));
         }
@@ -293,6 +299,7 @@ namespace ShadBuffer
 
         private void RegisterHotkeys()
         {
+            if (ctx.IsPreview) return;
             UnregisterHotkeys();
             takenHotkeys.Clear();
             Settings settings = Settings.Load(ctx);
@@ -414,6 +421,7 @@ namespace ShadBuffer
 
         private void Tick()
         {
+            if (ctx.IsPreview) return;
             if (quitEvent.WaitOne(0))
             {
                 overlay?.Close();
@@ -428,6 +436,7 @@ namespace ShadBuffer
 
             EnforceReplayOff(status);
             EnforceMic(status);
+            autoRecording.Tick();
         }
 
         // obs always starts its buffer at login, so i turn it back off if the user left it off

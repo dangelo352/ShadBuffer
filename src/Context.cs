@@ -5,13 +5,14 @@ namespace ShadBuffer
 {
     public sealed class Context
     {
-        public const string AppName = "ShadBuffer";
+        public const string AppName = "ShadBufferPlus";
 
         public string ConfigDir { get; set; }
         public string AppDir { get; set; }
         public string ClipsDir { get; set; }
         public string RecordingsDir { get; set; }
         public string SandboxObsRoot { get; set; }
+        public bool IsPreview { get; set; }
         public Action<string> Progress { get; set; } = _ => { };
 
         public bool IsSandbox => SandboxObsRoot != null;
@@ -34,8 +35,8 @@ namespace ShadBuffer
             {
                 ConfigDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "obs-studio"),
                 AppDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName),
-                ClipsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Clips"),
-                RecordingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Recordings"),
+                ClipsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), AppName, "Clips"),
+                RecordingsDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), AppName, "Recordings"),
             };
         }
 

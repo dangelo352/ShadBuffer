@@ -9,7 +9,7 @@ namespace ShadBuffer
     // the settings tabs, opened from the gear
     public sealed class SettingsPanel : Panel
     {
-        public const int PageWidth = 540;
+        public const int PageWidth = 640;
         public const int PageHeight = 460;
 
         private const int Inset = 24;
@@ -55,6 +55,8 @@ namespace ShadBuffer
             AddTab("Audio", BuildAudioTab());
             AddTab("Hotkeys", BuildHotkeysTab());
             AddTab("Startup", BuildStartupTab());
+            AddTab("GPU / RAM", BuildPerformanceTab());
+            AddTab("Games", BuildGamesTab());
             SelectTab(0);
 
             messageLabel = NewLabel("", new Point(Ui.S(Inset), Ui.S(PanelTop + PanelHeight + 6)), new Size(Ui.S(360), Ui.S(44)), Theme.Muted, 12);
@@ -233,7 +235,7 @@ namespace ShadBuffer
         private void AddTab(string title, Panel page)
         {
             int index = tabs.Count;
-            int width = Ui.S(PageWidth - Inset * 2) / 5;
+            int width = Ui.S(PageWidth - Inset * 2) / 7;
             var tab = new LibraryTab(title)
             {
                 Location = new Point(Ui.S(Inset) + index * width, Ui.S(TabTop)),
@@ -263,6 +265,46 @@ namespace ShadBuffer
                 Size = new Size(Ui.S(PageWidth - Inset * 2), Ui.S(PanelHeight)),
                 BackColor = Theme.Background,
             };
+        }
+
+        private Panel BuildPerformanceTab()
+        {
+            Panel panel = NewPage();
+            int y = 0;
+            AddRow(panel, ref y, "Encoder mode", NewCombo(new[]
+            {
+                new Choice("Balanced NVENC (P5)", "balanced"),
+                new Choice("Lower GPU impact (P3)", "low-impact"),
+            }, draft.EncoderMode, value => draft.EncoderMode = (string)value));
+            AddRow(panel, ref y, "Replay RAM ceiling", NewCombo(new[]
+            {
+                new Choice("256 MB", 256), new Choice("512 MB", 512),
+                new Choice("1 GB", 1024), new Choice("2 GB", 2048), new Choice("4 GB", 4096),
+            }, draft.ReplayMemoryLimitMb, value => draft.ReplayMemoryLimitMb = (int)value));
+            AddToggleRow(panel, ref y, "Crash-safe MKV", draft.CrashSafeRecording, value => draft.CrashSafeRecording = value);
+            AddRow(panel, ref y, "Low disk warning", NewCombo(new[]
+            {
+                new Choice("5 GB", 5), new Choice("10 GB", 10), new Choice("20 GB", 20), new Choice("50 GB", 50),
+            }, draft.LowSpaceWarningGb, value => draft.LowSpaceWarningGb = (int)value));
+            panel.Controls.Add(NewLabel("Lower impact trades encoding efficiency for less GPU work; it is not lossless. Replay uses compressed system RAM, not this much VRAM. A smaller buffer may retain less than the requested time. MKV tolerates interrupted recordings and supports separate audio tracks. Disk warnings never delete clips.", new Point(0, y + Ui.S(10)), new Size(Ui.S(488), Ui.S(132)), Theme.Muted, 11.75F));
+            return panel;
+        }
+
+        private Panel BuildGamesTab()
+        {
+            Panel panel = NewPage();
+            int y = 0;
+            AddToggleRow(panel, ref y, "Auto-record games", draft.AutoRecordGames, value => draft.AutoRecordGames = value);
+            var executables = new TextBox
+            {
+                Text = draft.AutoRecordExecutables, BackColor = Theme.Panel, ForeColor = Theme.Text,
+                Font = Ui.Text(13), BorderStyle = BorderStyle.FixedSingle,
+                AccessibleName = "Executable names to automatically record",
+            };
+            executables.TextChanged += (_, __) => { draft.AutoRecordExecutables = executables.Text; UpdateDirty(); };
+            AddRow(panel, ref y, "Game executables", executables);
+            panel.Controls.Add(NewLabel("Example: DBXV2.exe; eldenring.exe\n\nOnly listed process names trigger automatic recording. Alt-tabbing does not stop it. When all listed games exit, only a recording started by this rule is stopped. Manual stop suppresses restart until the games exit. This does not read game memory or install game integrations.", new Point(0, y + Ui.S(12)), new Size(Ui.S(560), Ui.S(158)), Theme.Muted, 12));
+            return panel;
         }
 
         private void AddRow(Panel panel, ref int y, string label, Control control, int width = ControlWidth)
@@ -438,7 +480,7 @@ namespace ShadBuffer
                 return;
             }
             bool dirty = !draft.SameAs(saved);
-            applyButton.Enabled = dirty && !busy;
+            applyButton.Enabled = dirty && !busy && !ctx.IsPreview;
         }
 
         private void ShowMessage(string text)

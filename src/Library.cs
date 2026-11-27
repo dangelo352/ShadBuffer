@@ -24,7 +24,7 @@ namespace ShadBuffer
     {
         public string Name { get; set; }
         public List<LibraryFile> Files { get; } = new List<LibraryFile>();
-        public DateTime Modified => Files.Max(file => file.Modified);
+        public DateTime Modified => Files.Count == 0 ? DateTime.MinValue : Files.Max(file => file.Modified);
         public long Size => Files.Sum(file => file.Size);
     }
 
@@ -65,7 +65,7 @@ namespace ShadBuffer
             {
                 foreach (string folder in Directory.EnumerateDirectories(root))
                 {
-                    AddIfNotEmpty(folders, ReadFolder(System.IO.Path.GetFileName(folder), folder, null));
+                    AddIfNotEmpty(folders, ReadFolder(System.IO.Path.GetFileName(folder), folder, writingSinceUtc));
                 }
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
@@ -101,6 +101,7 @@ namespace ShadBuffer
 
         public static string SizeText(long bytes)
         {
+            if (bytes <= 0) return "0 B";
             double mb = bytes / (1024.0 * 1024.0);
             if (mb >= 1024)
             {

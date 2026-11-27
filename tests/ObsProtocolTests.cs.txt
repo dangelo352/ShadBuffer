@@ -1,0 +1,140 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Collections.Concurrent;
+using ShadBuffer;
+
+// Test doubles deliberately cannot launch/control a process or access user settings.
+namespace ShadBuffer
+{
+    public static class Obs
+    {
+        public static bool Running = true;
+        public static bool IsRunning(Context c) => Running;
+        public static bool IsProcessRunning(Context c, int id) => Running && id == 42;
+        public static DateTime? StartTimeUtc(Context c) => null;
+        public static DateTime? StartTimeUtc(Context c, int id) => null;
+        public static string FindRoot(Context c) => throw new Exception("Unexpected real backend access");
+        public static bool WaitForExit(Context c, int timeout) => false;
+    }
+    public sealed class Settings
+    {
+        public bool ReplayEnabled, RecordMic, RunAsAdmin, StartAtLogin, GameBarOff;
+        public static Settings Load(Context c) => new Settings();
+        public void Save(Context c) { }
+        public void CopyLiveValues(Settings c) { }
+        public bool NeedsObsRestart(Settings c) => false;
+    }
+    public sealed class State { public static State Load(Context c) => new State(); public void Save(Context c) { } }
+    public static class Setup
+    {
+        public static void StartObs(Context c, string root) => throw new Exception("Capture must not launch");
+        public static void WriteObsConfig(Context c, Settings s, State st, string root) => throw new Exception("No settings writes");
+        public static void WaitForReplayBuffer(Context c, DateTime d) => throw new Exception("No capture");
+    }
+    public static class Elevated { public const string ModeTask = "task"; public static void Request(Context c, string m, bool b, Settings s) => throw new Exception(); }
+    public static class WindowsTweaks
+    {
+        public static void SetTrayAtLogin(string p, bool b) => throw new Exception();
+        public static void TurnOffGameBar(State s) => throw new Exception();
+        public static void RestoreGameBar(State s) => throw new Exception();
+    }
+}
+
+static class Tests
+{
+    static int passed;
+    static void Check(bool condition, string name)
+    { if (!condition) throw new Exception(name); Console.WriteLine("PASS " + name); passed++; }
+    static string Snapshot(bool recording = false) => "script=on\nreplay=on\nrecording=" + (recording ? "on" : "off") +
+        "\nrecordstart=999999999999999\nmic=garbage\nprotocol=2\nheartbeat=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds() +
+        "\npid=42\nprofile=" + Context.AppName + "\ncollection=" + Context.AppName + "\ncomplete=yes\n";
+    static void Write(string path, string text)
+    {
+        string temp = path + ".test-tmp";
+        File.WriteAllText(temp, text);
+        if (File.Exists(path)) File.Replace(temp, path, null); else File.Move(temp, path);
+    }
+    static void Main(string[] args)
+    {
+        if (args.Length == 2 && args[1] == "send")
+        {
+            Environment.Exit(ObsControl.Send(new Context { AppDir = args[0] }, ObsControl.Save) ? 0 : 1);
+            return;
+        }
+        var now = DateTime.UtcNow;
+        var good = ObsControl.ParseStatus(Snapshot(), now, now, null);
+        Check(good.ScriptRunning && good.Health == "responsive" && good.Mic == null, "valid snapshot and unknown mic");
+        Check(ObsControl.ParseStatus(Snapshot(true), now, now, null).RecordingSinceUtc == null, "hostile timestamp bounded");
+        Check(!ObsControl.ParseStatus(Snapshot().Replace("complete=yes\n", ""), now, now, null).ScriptRunning, "partial snapshot rejected");
+        Check(ObsControl.ParseStatus(Snapshot(), now.AddSeconds(7), now, null).Health == "stale", "expired heartbeat rejected");
+        Check(ObsControl.ParseStatus(Snapshot(), now.AddSeconds(-7), now, null).Health == "stale", "future timestamp rejected");
+        Check(!ObsControl.ParseStatus(Snapshot(), now, now.AddSeconds(-10), now).Replay, "previous process snapshot rejected");
+        Check(ObsControl.ParseStatus("script=on\nreplay=off\nrecording=off\nmic=none\n", now, now, null).Health == "legacy-unverified", "legacy status supported honestly");
+        var ctx = new Context { AppDir = Path.Combine(args[0], "backend") };
+        Directory.CreateDirectory(ctx.AppDir);
+        Write(ctx.StatusPath, Snapshot());
+        Check(ObsControl.ReadStatus(ctx).ScriptRunning, "matching backend accepted");
+        Write(ctx.StatusPath, Snapshot().Replace("pid=42", "pid=999"));
+        Check(ObsControl.ReadStatus(ctx).Health == "wrong-backend" && !ObsControl.Send(ctx, ObsControl.Save), "unrelated backend cannot receive commands");
+        Write(ctx.StatusPath, Snapshot());
+        File.WriteAllText(ctx.CommandPath, "external-pending");
+        Check(!ObsControl.Send(ctx, ObsControl.Save) && File.ReadAllText(ctx.CommandPath) == "external-pending", "pending legacy sender never overwritten");
+        File.Delete(ctx.CommandPath);
+        bool stop = false, recording = false;
+        int wrongAck = 0, dropAck = 0;
+        var commands = new ConcurrentQueue<string>();
+        var backend = Task.Run(() =>
+        {
+            while (!Volatile.Read(ref stop))
+            {
+                if (File.Exists(ctx.CommandPath))
+                {
+                    string payload;
+                    try { payload = File.ReadAllText(ctx.CommandPath); } catch (IOException) { continue; }
+                    string command = payload.Split('\n')[0];
+                    string id = payload.Split('\n').First(l => l.StartsWith("id=")).Substring(3);
+                    File.Delete(ctx.CommandPath);
+                    commands.Enqueue(command);
+                    if (command == ObsControl.RecordStart) recording = true;
+                    if (command == ObsControl.RecordStop) recording = false;
+                    Write(ctx.StatusPath, Snapshot(recording));
+                    if (Volatile.Read(ref dropAck) == 0)
+                        Write(ctx.CommandPath + ".ack", "id=" + (Volatile.Read(ref wrongAck) == 0 ? id : "wrong") + "\nresult=dispatched\n");
+                }
+                Thread.Sleep(5);
+            }
+        });
+        try
+        {
+            Task.WaitAll(Enumerable.Range(0, 12).Select(_ => Task.Run(() => { if (!ObsControl.Send(ctx, ObsControl.Save)) throw new Exception("lost send"); })).ToArray());
+            Check(commands.Count == 12, "12 concurrent commands dispatched once each");
+            var children = Enumerable.Range(0, 4).Select(_ => System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                System.Reflection.Assembly.GetExecutingAssembly().Location, "\"" + ctx.AppDir + "\" send")
+                { UseShellExecute = false, CreateNoWindow = true })).ToArray();
+            foreach (var child in children) { child.WaitForExit(); if (child.ExitCode != 0) throw new Exception("child send failed"); child.Dispose(); }
+            Check(commands.Count == 16, "four separate processes share command lock without loss");
+            ObsControl.SetRecording(ctx, true); ObsControl.SetRecording(ctx, true);
+            Check(commands.Count(c => c == ObsControl.RecordStart) == 1, "explicit recording start idempotent");
+            ObsControl.ToggleRecording(ctx);
+            Check(!ObsControl.ReadStatus(ctx).Recording && commands.Count(c => c == ObsControl.RecordStop) == 1, "toggle confirmed explicit stop");
+            Volatile.Write(ref wrongAck, 1);
+            Check(!ObsControl.Send(ctx, ObsControl.Save), "mismatched ACK rejected despite deletion");
+            Volatile.Write(ref wrongAck, 0); Volatile.Write(ref dropAck, 1);
+            Write(ctx.StatusPath, Snapshot());
+            Check(!ObsControl.Send(ctx, ObsControl.Save), "missing ACK is ambiguous failure, never retried");
+        }
+        finally { Volatile.Write(ref stop, true); backend.Wait(); }
+        Write(ctx.StatusPath, Snapshot());
+        Check(!ObsControl.Send(ctx, ObsControl.Save) && !File.Exists(ctx.CommandPath), "unconsumed timeout cleans own command only");
+        Write(ctx.StatusPath, Snapshot().Replace("protocol=2", "protocol=1"));
+        var legacy = Task.Run(() => { while (!File.Exists(ctx.CommandPath)) Thread.Sleep(5); File.Delete(ctx.CommandPath); });
+        Check(ObsControl.Send(ctx, ObsControl.Save), "legacy backend deletion ACK supported"); legacy.Wait();
+        Obs.Running = false;
+        ObsControl.SetRecording(ctx, false);
+        Check(!ObsControl.ReadStatus(ctx).ScriptRunning, "dead backend and idle stop safe");
+        Console.WriteLine(passed + " protocol checks passed. No OBS was launched.");
+    }
+}
